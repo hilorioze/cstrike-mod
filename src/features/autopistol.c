@@ -4,20 +4,20 @@
 #include "goldsrc/abi.h"
 #include "server.h"
 
-static bool gReleaseAttack;
+static bool g_bReleaseAttack;
 
-void AutoPistol_OnPostRunCmd(const local_state_t* to) {
-  gReleaseAttack = false;
+void AutoPistol_OnPostRunCmd(const local_state_t* pTo) {
+  g_bReleaseAttack = false;
 
-  if (!PlayerState_IsWeaponPredicted(to))
+  if (!PlayerState_IsWeaponPredicted(pTo))
     return;
 
-  int weaponId = to->client.m_iId;
+  int iWeaponId = pTo->client.m_iId;
 
-  switch (weaponId) {
+  switch (iWeaponId) {
     case WEAPON_GLOCK18:
       // NOLINTNEXTLINE(hicpp-signed-bitwise)
-      if (to->weapondata[weaponId].m_iWeaponState & WPNSTATE_GLOCK18_BURST_MODE)
+      if (pTo->weapondata[iWeaponId].m_iWeaponState & WPNSTATE_GLOCK18_BURST_MODE)
         return;
 
       break;
@@ -32,13 +32,13 @@ void AutoPistol_OnPostRunCmd(const local_state_t* to) {
   }
 
   // cs stores `m_iShotsFired` in the prediction field named `m_fInZoom` for some reason
-  gReleaseAttack = to->weapondata[weaponId].m_fInZoom > 0;
+  g_bReleaseAttack = pTo->weapondata[iWeaponId].m_fInZoom > 0;
 }
 
-void AutoPistol_CreateMove(usercmd_t* cmd) {
-  if (!gReleaseAttack || !Server_IsFeatureEnabled(kFeatureAutoPistol))
+void AutoPistol_CreateMove(usercmd_t* pCmd) {
+  if (!g_bReleaseAttack || !Server_IsFeatureEnabled(FEATURE_AUTO_PISTOL))
     return;
 
   // release attack until the weapon simulation resets its semi-auto shot counter
-  cmd->buttons &= ~IN_ATTACK;  // NOLINT(hicpp-signed-bitwise)
+  pCmd->buttons &= ~IN_ATTACK;  // NOLINT(hicpp-signed-bitwise)
 }

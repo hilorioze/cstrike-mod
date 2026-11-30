@@ -28,35 +28,35 @@
 #define LANDLOCK_ACCESS_FS_RESOLVE_UNIX (1ULL << 16)
 
 enum {
-  kHandledFsAccess = (LANDLOCK_ACCESS_FS_RESOLVE_UNIX << 1) - 1,
+  ACCESS_HANDLED = (LANDLOCK_ACCESS_FS_RESOLVE_UNIX << 1) - 1,
 
-  kFileAccess = LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_WRITE_FILE |
+  ACCESS_FILE = LANDLOCK_ACCESS_FS_EXECUTE | LANDLOCK_ACCESS_FS_WRITE_FILE |
                 LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_TRUNCATE |
                 LANDLOCK_ACCESS_FS_IOCTL_DEV | LANDLOCK_ACCESS_FS_RESOLVE_UNIX,
 
-  kRead = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR,
+  ACCESS_READ = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR,
 
-  kWrite = kRead | LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_TRUNCATE |
-           LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_MAKE_DIR |
-           LANDLOCK_ACCESS_FS_REMOVE_FILE | LANDLOCK_ACCESS_FS_REMOVE_DIR |
-           LANDLOCK_ACCESS_FS_REFER,
+  ACCESS_WRITE = ACCESS_READ | LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_TRUNCATE |
+                 LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_MAKE_DIR |
+                 LANDLOCK_ACCESS_FS_REMOVE_FILE | LANDLOCK_ACCESS_FS_REMOVE_DIR |
+                 LANDLOCK_ACCESS_FS_REFER,
 
-  kDevice = kRead | LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_IOCTL_DEV,
+  ACCESS_DEVICE = ACCESS_READ | LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_IOCTL_DEV,
 
   // chromium keeps its singleton lock as a symlink and talks over unix sockets
-  kBrowser = kWrite | LANDLOCK_ACCESS_FS_MAKE_SYM | LANDLOCK_ACCESS_FS_MAKE_SOCK |
-             LANDLOCK_ACCESS_FS_RESOLVE_UNIX,
+  ACCESS_BROWSER = ACCESS_WRITE | LANDLOCK_ACCESS_FS_MAKE_SYM | LANDLOCK_ACCESS_FS_MAKE_SOCK |
+                   LANDLOCK_ACCESS_FS_RESOLVE_UNIX,
 
-  kNamespaceFlags = CLONE_NEWCGROUP | CLONE_NEWIPC | CLONE_NEWNET | CLONE_NEWNS | CLONE_NEWPID |
+  NAMESPACE_FLAGS = CLONE_NEWCGROUP | CLONE_NEWIPC | CLONE_NEWNET | CLONE_NEWNS | CLONE_NEWPID |
                     CLONE_NEWUSER | CLONE_NEWUTS,
 };
 
-static const char* const kExcludedRootEntries[] = {"dev",  "home", "media", "mnt",
-                                                   "root", "run",  "tmp",   NULL};
-static const char* const kExcludedRunEntries[] = {"credentials", "keys", "secrets", "user", NULL};
-static const char* const kExcludedSteamEntries[] = {"config", "local.vdf", "userdata", NULL};
+static const char* const EXCLUDED_ROOT_ENTRIES[] = {"dev",  "home", "media", "mnt",
+                                                    "root", "run",  "tmp",   NULL};
+static const char* const EXCLUDED_RUN_ENTRIES[] = {"credentials", "keys", "secrets", "user", NULL};
+static const char* const EXCLUDED_STEAM_ENTRIES[] = {"config", "local.vdf", "userdata", NULL};
 
-static const int kDeniedSyscalls[] = {
+static const int DENIED_SYSCALLS[] = {
     // keep-sorted start
     __NR_add_key,
     __NR_bpf,
@@ -95,206 +95,207 @@ static const int kDeniedSyscalls[] = {
     // keep-sorted end
 };
 
-static void AllowPath(int ruleset, const char* path, __u64 access) {
-  int fd = open(path, O_PATH | O_CLOEXEC);
+static void AllowPath(int iRuleset, const char* pszPath, __u64 access) {
+  int iFd = open(pszPath, O_PATH | O_CLOEXEC);
   // fonts, icon themes, shader caches and gpu devices differ between hosts
-  if (fd < 0 && errno == ENOENT)
+  if (iFd < 0 && errno == ENOENT)
     return;
 
-  if (fd < 0)
+  if (iFd < 0)
     __builtin_trap();
 
   struct stat status;
-  if (fstat(fd, &status) != 0)
+  if (fstat(iFd, &status) != 0)
     __builtin_trap();
 
   // landlock rejects directory rights on a file
   struct landlock_path_beneath_attr rule = {
-      .allowed_access = S_ISDIR(status.st_mode) ? access : access & kFileAccess,
-      .parent_fd = fd,
+      .allowed_access = S_ISDIR(status.st_mode) ? access : access & ACCESS_FILE,
+      .parent_fd = iFd,
   };
-  if (syscall(__NR_landlock_add_rule, ruleset, LANDLOCK_RULE_PATH_BENEATH, &rule, 0) != 0)
+  if (syscall(__NR_landlock_add_rule, iRuleset, LANDLOCK_RULE_PATH_BENEATH, &rule, 0) != 0)
     __builtin_trap();
 
-  close(fd);
+  close(iFd);
 }
 
-static void AllowEntries(int ruleset, const char* directory, __u64 access,
-                         const char* const* excluded) {
-  DIR* entries = opendir(directory);
-  if (!entries)
+static void AllowEntries(int iRuleset, const char* pszDirectory, __u64 access,
+                         const char* const* ppszExcluded) {
+  DIR* pEntries = opendir(pszDirectory);
+  if (!pEntries)
     __builtin_trap();
 
-  for (struct dirent* entry; (entry = readdir(entries));) {
+  for (struct dirent* entry; (entry = readdir(pEntries));) {
     if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
       continue;
 
     // prefixes, so `secrets` covers `secrets.d` and `secrets-for-users` too
-    const char* const* exclusion = excluded;
-    while (*exclusion && strncmp(entry->d_name, *exclusion, strlen(*exclusion)) != 0)
-      exclusion++;
+    const char* const* ppszExclusion = ppszExcluded;
+    while (*ppszExclusion && strncmp(entry->d_name, *ppszExclusion, strlen(*ppszExclusion)) != 0)
+      ppszExclusion++;
 
-    if (*exclusion)
+    if (*ppszExclusion)
       continue;
 
-    char path[PATH_MAX];
-    (void)snprintf(path, sizeof(path), "%s/%s", strcmp(directory, "/") == 0 ? "" : directory,
-                   entry->d_name);
-    AllowPath(ruleset, path, access);
+    char szPath[PATH_MAX];
+    (void)snprintf(szPath, sizeof(szPath), "%s/%s",
+                   strcmp(pszDirectory, "/") == 0 ? "" : pszDirectory, entry->d_name);
+    AllowPath(iRuleset, szPath, access);
   }
 
-  closedir(entries);
+  closedir(pEntries);
 }
 
-static void AllowHomePath(int ruleset, const char* home, const char* path, __u64 access) {
-  char fullPath[PATH_MAX];
-  (void)snprintf(fullPath, sizeof(fullPath), "%s/%s", home, path);
-  AllowPath(ruleset, fullPath, access);
+static void AllowHomePath(int iRuleset, const char* pszHome, const char* pszPath, __u64 access) {
+  char szFullPath[PATH_MAX];
+  (void)snprintf(szFullPath, sizeof(szFullPath), "%s/%s", pszHome, pszPath);
+  AllowPath(iRuleset, szFullPath, access);
 }
 
-static void AllowGameDirectory(int ruleset, const char* game) {
+static void AllowGameDirectory(int iRuleset, const char* pszGame) {
   // the game's root holds `hl.sh` and the libraries steam starts before the sandbox exists
-  AllowPath(ruleset, game, kRead);
+  AllowPath(iRuleset, pszGame, ACCESS_READ);
 
-  DIR* entries = opendir(game);
-  if (!entries)
+  DIR* pEntries = opendir(pszGame);
+  if (!pEntries)
     __builtin_trap();
 
-  for (struct dirent* entry; (entry = readdir(entries));) {
+  for (struct dirent* entry; (entry = readdir(pEntries));) {
     if (entry->d_type != DT_DIR || strcmp(entry->d_name, ".") == 0 ||
         strcmp(entry->d_name, "..") == 0)
       continue;
 
-    char path[PATH_MAX];
-    (void)snprintf(path, sizeof(path), "%s/%s", game, entry->d_name);
-    AllowPath(ruleset, path, kBrowser);
+    char szPath[PATH_MAX];
+    (void)snprintf(szPath, sizeof(szPath), "%s/%s", pszGame, entry->d_name);
+    AllowPath(iRuleset, szPath, ACCESS_BROWSER);
   }
 
-  closedir(entries);
+  closedir(pEntries);
 
-  static const char* const kWrittenFiles[] = {"hl.conf", "qconsole.log"};
-  for (size_t i = 0; i < sizeof(kWrittenFiles) / sizeof(kWrittenFiles[0]); i++) {
-    char path[PATH_MAX];
-    (void)snprintf(path, sizeof(path), "%s/%s", game, kWrittenFiles[i]);
-    AllowPath(ruleset, path, kRead | LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_TRUNCATE);
+  static const char* const rgpszWrittenFiles[] = {"hl.conf", "qconsole.log"};
+  for (size_t i = 0; i < sizeof(rgpszWrittenFiles) / sizeof(rgpszWrittenFiles[0]); i++) {
+    char szPath[PATH_MAX];
+    (void)snprintf(szPath, sizeof(szPath), "%s/%s", pszGame, rgpszWrittenFiles[i]);
+    AllowPath(iRuleset, szPath,
+              ACCESS_READ | LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_TRUNCATE);
   }
 
-  char shaderCache[PATH_MAX];
-  (void)snprintf(shaderCache, sizeof(shaderCache), "%s/../../shadercache/10", game);
-  AllowPath(ruleset, shaderCache, kWrite);
+  char szShaderCache[PATH_MAX];
+  (void)snprintf(szShaderCache, sizeof(szShaderCache), "%s/../../shadercache/10", pszGame);
+  AllowPath(iRuleset, szShaderCache, ACCESS_WRITE);
 }
 
-static void AllowDevices(int ruleset) {
-  static const char* const kStreams[] = {"/dev/full", "/dev/null", "/dev/random", "/dev/urandom",
-                                         "/dev/zero"};
-  for (size_t i = 0; i < sizeof(kStreams) / sizeof(kStreams[0]); i++)
-    AllowPath(ruleset, kStreams[i], kRead | LANDLOCK_ACCESS_FS_WRITE_FILE);
+static void AllowDevices(int iRuleset) {
+  static const char* const rgpszStreams[] = {"/dev/full", "/dev/null", "/dev/random",
+                                             "/dev/urandom", "/dev/zero"};
+  for (size_t i = 0; i < sizeof(rgpszStreams) / sizeof(rgpszStreams[0]); i++)
+    AllowPath(iRuleset, rgpszStreams[i], ACCESS_READ | LANDLOCK_ACCESS_FS_WRITE_FILE);
 
-  AllowPath(ruleset, "/dev/shm", kWrite);
-  AllowPath(ruleset, "/dev/dri", kDevice);
+  AllowPath(iRuleset, "/dev/shm", ACCESS_WRITE);
+  AllowPath(iRuleset, "/dev/dri", ACCESS_DEVICE);
 
-  DIR* entries = opendir("/dev");
-  if (!entries)
+  DIR* pEntries = opendir("/dev");
+  if (!pEntries)
     __builtin_trap();
 
-  for (struct dirent* entry; (entry = readdir(entries));) {
+  for (struct dirent* entry; (entry = readdir(pEntries));) {
     if (strncmp(entry->d_name, "nvidia", strlen("nvidia")) != 0)
       continue;
 
-    char path[PATH_MAX];
-    (void)snprintf(path, sizeof(path), "/dev/%s", entry->d_name);
-    AllowPath(ruleset, path, kDevice);
+    char szPath[PATH_MAX];
+    (void)snprintf(szPath, sizeof(szPath), "/dev/%s", entry->d_name);
+    AllowPath(iRuleset, szPath, ACCESS_DEVICE);
   }
 
-  closedir(entries);
+  closedir(pEntries);
 }
 
 // the name lookups of glibc's `nss` modules; both services only answer queries
-static void AllowNameResolution(int ruleset) {
-  AllowPath(ruleset, "/run/nscd/socket", LANDLOCK_ACCESS_FS_RESOLVE_UNIX);
-  AllowPath(ruleset, "/run/systemd/resolve/io.systemd.Resolve", LANDLOCK_ACCESS_FS_RESOLVE_UNIX);
+static void AllowNameResolution(int iRuleset) {
+  AllowPath(iRuleset, "/run/nscd/socket", LANDLOCK_ACCESS_FS_RESOLVE_UNIX);
+  AllowPath(iRuleset, "/run/systemd/resolve/io.systemd.Resolve", LANDLOCK_ACCESS_FS_RESOLVE_UNIX);
 }
 
 // only the audio sockets of the session: its bus can start any program outside the sandbox through
 // systemd
-static void AllowSession(int ruleset) {
-  const char* runtime = getenv("XDG_RUNTIME_DIR");
+static void AllowSession(int iRuleset) {
+  const char* pszRuntime = getenv("XDG_RUNTIME_DIR");
 
-  char path[PATH_MAX];
-  (void)snprintf(path, sizeof(path), "%s/pulse/native", runtime);
-  AllowPath(ruleset, path, LANDLOCK_ACCESS_FS_RESOLVE_UNIX);
+  char szPath[PATH_MAX];
+  (void)snprintf(szPath, sizeof(szPath), "%s/pulse/native", pszRuntime);
+  AllowPath(iRuleset, szPath, LANDLOCK_ACCESS_FS_RESOLVE_UNIX);
 
-  (void)snprintf(path, sizeof(path), "%s/pipewire-0", runtime);
-  AllowPath(ruleset, path, LANDLOCK_ACCESS_FS_RESOLVE_UNIX);
+  (void)snprintf(szPath, sizeof(szPath), "%s/pipewire-0", pszRuntime);
+  AllowPath(iRuleset, szPath, LANDLOCK_ACCESS_FS_RESOLVE_UNIX);
 
-  AllowPath(ruleset, getenv("XAUTHORITY"), kRead);
+  AllowPath(iRuleset, getenv("XAUTHORITY"), ACCESS_READ);
 
   // the steam overlay and x11 sockets; steam's runtime gives the game a `/tmp` of its own
-  AllowPath(ruleset, "/tmp", kBrowser);
+  AllowPath(iRuleset, "/tmp", ACCESS_BROWSER);
 }
 
-static void AllowHome(int ruleset) {
-  const char* home = getenv("HOME");
+static void AllowHome(int iRuleset) {
+  const char* pszHome = getenv("HOME");
 
   // keep-sorted start
-  AllowHomePath(ruleset, home, ".cache/fontconfig", kWrite);
-  AllowHomePath(ruleset, home, ".cache/mesa_shader_cache", kWrite);
-  AllowHomePath(ruleset, home, ".cache/nvidia", kWrite);
-  AllowHomePath(ruleset, home, ".config/MangoHud", kRead);
-  AllowHomePath(ruleset, home, ".config/fontconfig", kRead);
-  AllowHomePath(ruleset, home, ".icons", kRead);
-  AllowHomePath(ruleset, home, ".local/share/fonts", kRead);
-  AllowHomePath(ruleset, home, ".local/share/icons", kRead);
-  AllowHomePath(ruleset, home, ".nv", kWrite);
+  AllowHomePath(iRuleset, pszHome, ".cache/fontconfig", ACCESS_WRITE);
+  AllowHomePath(iRuleset, pszHome, ".cache/mesa_shader_cache", ACCESS_WRITE);
+  AllowHomePath(iRuleset, pszHome, ".cache/nvidia", ACCESS_WRITE);
+  AllowHomePath(iRuleset, pszHome, ".config/MangoHud", ACCESS_READ);
+  AllowHomePath(iRuleset, pszHome, ".config/fontconfig", ACCESS_READ);
+  AllowHomePath(iRuleset, pszHome, ".icons", ACCESS_READ);
+  AllowHomePath(iRuleset, pszHome, ".local/share/fonts", ACCESS_READ);
+  AllowHomePath(iRuleset, pszHome, ".local/share/icons", ACCESS_READ);
+  AllowHomePath(iRuleset, pszHome, ".nv", ACCESS_WRITE);
   // keep-sorted end
 
   // `registry.vdf` and the ipc pipe of the steam client
-  AllowHomePath(ruleset, home, ".steam", kWrite);
+  AllowHomePath(iRuleset, pszHome, ".steam", ACCESS_WRITE);
 
-  char steamLink[PATH_MAX];
-  (void)snprintf(steamLink, sizeof(steamLink), "%s/.steam/steam", home);
+  char szSteamLink[PATH_MAX];
+  (void)snprintf(szSteamLink, sizeof(szSteamLink), "%s/.steam/steam", pszHome);
 
-  char steam[PATH_MAX];
-  if (!realpath(steamLink, steam))
+  char szSteam[PATH_MAX];
+  if (!realpath(szSteamLink, szSteam))
     __builtin_trap();
 
   // the login tokens and the account data of the steam client
-  AllowEntries(ruleset, steam, kRead, kExcludedSteamEntries);
+  AllowEntries(iRuleset, szSteam, ACCESS_READ, EXCLUDED_STEAM_ENTRIES);
 }
 
-static void RestrictFilesystem(const char* game) {
+static void RestrictFilesystem(const char* pszGame) {
   struct landlock_ruleset_attr attributes = {
-      .handled_access_fs = kHandledFsAccess,
+      .handled_access_fs = ACCESS_HANDLED,
       // nothing in the game listens on tcp
       .handled_access_net = LANDLOCK_ACCESS_NET_BIND_TCP,
   };
-  int ruleset = (int)syscall(__NR_landlock_create_ruleset, &attributes, sizeof(attributes), 0);
-  if (ruleset < 0)
+  int iRuleset = (int)syscall(__NR_landlock_create_ruleset, &attributes, sizeof(attributes), 0);
+  if (iRuleset < 0)
     __builtin_trap();
 
-  AllowEntries(ruleset, "/", kRead, kExcludedRootEntries);
-  AllowEntries(ruleset, "/run", kRead, kExcludedRunEntries);
-  AllowDevices(ruleset);
-  AllowNameResolution(ruleset);
-  AllowSession(ruleset);
-  AllowHome(ruleset);
-  AllowGameDirectory(ruleset, game);
+  AllowEntries(iRuleset, "/", ACCESS_READ, EXCLUDED_ROOT_ENTRIES);
+  AllowEntries(iRuleset, "/run", ACCESS_READ, EXCLUDED_RUN_ENTRIES);
+  AllowDevices(iRuleset);
+  AllowNameResolution(iRuleset);
+  AllowSession(iRuleset);
+  AllowHome(iRuleset);
+  AllowGameDirectory(iRuleset, pszGame);
 
   // log denials in the processes chromium starts as well
-  if (syscall(__NR_landlock_restrict_self, ruleset,
+  if (syscall(__NR_landlock_restrict_self, iRuleset,
               LANDLOCK_RESTRICT_SELF_TSYNC | LANDLOCK_RESTRICT_SELF_LOG_NEW_EXEC_ON) != 0)
     __builtin_trap();
 
-  close(ruleset);
+  close(iRuleset);
 }
 
 static void RestrictSyscalls(void) {
   enum {
-    kHeaderLength = 22,
-    kFilterLength = kHeaderLength + 2 * sizeof(kDeniedSyscalls) / sizeof(kDeniedSyscalls[0]) + 1,
+    HEADER_LENGTH = 22,
+    FILTER_LENGTH = HEADER_LENGTH + 2 * sizeof(DENIED_SYSCALLS) / sizeof(DENIED_SYSCALLS[0]) + 1,
   };
 
-  struct sock_filter filter[kFilterLength] = {
+  struct sock_filter rgFilter[FILTER_LENGTH] = {
       BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
       // x86-64 syscalls from a far jump into a 64-bit code segment would skip every check below
       BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_I386, 1, 0),
@@ -305,7 +306,7 @@ static void RestrictSyscalls(void) {
       BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS),
       BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone, 0, 4),
       BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0])),
-      BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, kNamespaceFlags, 0, 1),
+      BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, NAMESPACE_FLAGS, 0, 1),
       BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
       BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
       // steam's api checks that the steam client is alive with `kill(pid, 0)`, so only real signals
@@ -323,17 +324,17 @@ static void RestrictSyscalls(void) {
       BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
   };
 
-  size_t length = kHeaderLength;
-  for (size_t i = 0; i < sizeof(kDeniedSyscalls) / sizeof(kDeniedSyscalls[0]); i++) {
-    filter[length++] =
-        (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, kDeniedSyscalls[i], 0, 1);
+  size_t nLength = HEADER_LENGTH;
+  for (size_t i = 0; i < sizeof(DENIED_SYSCALLS) / sizeof(DENIED_SYSCALLS[0]); i++) {
+    rgFilter[nLength++] =
+        (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, DENIED_SYSCALLS[i], 0, 1);
     // the core dump of a violation reaches the desktop's crash reporter
-    filter[length++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+    rgFilter[nLength++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
   }
 
-  filter[length++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+  rgFilter[nLength++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
 
-  struct sock_fprog program = {.len = length, .filter = filter};
+  struct sock_fprog program = {.len = nLength, .filter = rgFilter};
   if (syscall(__NR_seccomp, SECCOMP_SET_MODE_FILTER,
               SECCOMP_FILTER_FLAG_TSYNC | SECCOMP_FILTER_FLAG_LOG, &program) != 0)
     __builtin_trap();
@@ -342,18 +343,18 @@ static void RestrictSyscalls(void) {
 // runs after the other preloaded libraries, gamemode's registration included, and before the
 // game loads anything it could have downloaded
 __attribute__((constructor)) static void Sandbox_Initialize(void) {
-  char executable[PATH_MAX];
-  if (!realpath("/proc/self/exe", executable))
+  char szExecutable[PATH_MAX];
+  if (!realpath("/proc/self/exe", szExecutable))
     __builtin_trap();
 
   // steam's `reaper` is 32-bit too and preloads the library before it starts the game
-  char* name = strrchr(executable, '/') + 1;
-  if (strcmp(name, "hl_linux") != 0)
+  char* pszName = strrchr(szExecutable, '/') + 1;
+  if (strcmp(pszName, "hl_linux") != 0)
     return;
 
   if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
     __builtin_trap();
 
-  RestrictFilesystem(dirname(executable));
+  RestrictFilesystem(dirname(szExecutable));
   RestrictSyscalls();
 }

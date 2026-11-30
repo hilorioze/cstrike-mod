@@ -1,3 +1,3 @@
 #pragma once
 
-void Crosshair_Initialize(void* clientModule);
+void Crosshair_Initialize(void* pClientModule);

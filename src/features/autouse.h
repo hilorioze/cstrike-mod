@@ -2,5 +2,5 @@
 
 #include "goldsrc/abi.h"
 
-void AutoUse_OnPostRunCmd(const local_state_t* to);
-void AutoUse_CreateMove(usercmd_t* cmd);
+void AutoUse_OnPostRunCmd(const local_state_t* pTo);
+void AutoUse_CreateMove(usercmd_t* pCmd);

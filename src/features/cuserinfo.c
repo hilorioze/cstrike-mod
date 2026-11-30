@@ -7,16 +7,16 @@
 
 static void PrintPlayer(int index) {
   // the studio api counts players from zero, `cstatus` from one
-  player_info_t* pPlayerInfo = gEngineStudio.PlayerInfo(index - 1);
+  player_info_t* pPlayerInfo = g_engineStudio.PlayerInfo(index - 1);
   if (!pPlayerInfo || pPlayerInfo->name[0] == '\0')
     return;
 
-  gEnginefuncs.Con_Printf("%2d  %s\n    %s\n", index, pPlayerInfo->name, pPlayerInfo->userinfo);
+  g_enginefuncs.Con_Printf("%2d  %s\n    %s\n", index, pPlayerInfo->name, pPlayerInfo->userinfo);
 }
 
 void CUserinfo_Command(void) {
-  if (gEnginefuncs.Cmd_Argc() > 1) {
-    PrintPlayer((int)strtol(gEnginefuncs.Cmd_Argv(1), NULL, 10));
+  if (g_enginefuncs.Cmd_Argc() > 1) {
+    PrintPlayer((int)strtol(g_enginefuncs.Cmd_Argv(1), NULL, 10));
 
     return;
   }

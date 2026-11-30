@@ -9,37 +9,37 @@
 #include "goldsrc/abi.h"
 
 void CStatus_Command(void) {
-  gEnginefuncs.Con_Printf(
+  g_enginefuncs.Con_Printf(
       "----------------------------------------------------"
       "------------------------------------------------\n");
   // the name goes last: the console font has no cyrillic or cjk, and their fallback glyphs aren't
   // monospace, so nothing after a name would stay aligned
-  gEnginefuncs.Con_Printf(" #  %-23s %-5s %-5s %-10s %-6s %-20s %s\n", "steamid", "ping", "loss",
-                          "team", "state", "model", "name");
-  gEnginefuncs.Con_Printf(
+  g_enginefuncs.Con_Printf(" #  %-23s %-5s %-5s %-10s %-6s %-20s %s\n", "steamid", "ping", "loss",
+                           "team", "state", "model", "name");
+  g_enginefuncs.Con_Printf(
       "----------------------------------------------------"
       "------------------------------------------------\n");
 
-  int cPlayers = 0;
+  int iPlayers = 0;
 
   for (int i = 1; i <= MAX_PLAYERS; i++) {
     hud_player_info_t playerInfo = {0};
-    gEnginefuncs.pfnGetPlayerInfo(i, &playerInfo);
+    g_enginefuncs.pfnGetPlayerInfo(i, &playerInfo);
 
     if (!playerInfo.name)
       continue;
 
-    cPlayers++;
+    iPlayers++;
 
     const char* pszDisplayName = (playerInfo.name[0] != '\0') ? playerInfo.name : "unnamed";
     const char* pszTeamStr = "UNASSIGNED";
-    short team = PlayerState_GetTeam(i);
+    short sTeam = PlayerState_GetTeam(i);
 
-    if (team == TEAM_TERRORIST)
+    if (sTeam == TEAM_TERRORIST)
       pszTeamStr = "TERRORIST";
-    else if (team == TEAM_CT)
+    else if (sTeam == TEAM_CT)
       pszTeamStr = "CT";
-    else if (team == TEAM_SPECTATOR)
+    else if (sTeam == TEAM_SPECTATOR)
       pszTeamStr = "SPECTATOR";
 
     const char* pszDeadStr = "alive";
@@ -61,15 +61,15 @@ void CStatus_Command(void) {
                      (unsigned long long)playerInfo.m_nSteamID);
     }
 
-    const char* pszUserModel = gEnginefuncs.PlayerInfo_ValueForKey(i, "model");
+    const char* pszUserModel = g_enginefuncs.PlayerInfo_ValueForKey(i, "model");
 
-    gEnginefuncs.Con_Printf("%2d  %-23s %-5d %-5d %-10s %-6s %-20s %s\n", i, szSteamId,
-                            playerInfo.ping, playerInfo.packetloss, pszTeamStr, pszDeadStr,
-                            pszUserModel ? pszUserModel : "", pszDisplayName);
+    g_enginefuncs.Con_Printf("%2d  %-23s %-5d %-5d %-10s %-6s %-20s %s\n", i, szSteamId,
+                             playerInfo.ping, playerInfo.packetloss, pszTeamStr, pszDeadStr,
+                             pszUserModel ? pszUserModel : "", pszDisplayName);
   }
 
-  gEnginefuncs.Con_Printf(
+  g_enginefuncs.Con_Printf(
       "----------------------------------------------------"
       "------------------------------------------------\n");
-  gEnginefuncs.Con_Printf("Total players: %d\n\n", cPlayers);
+  g_enginefuncs.Con_Printf("Total players: %d\n\n", iPlayers);
 }

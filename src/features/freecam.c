@@ -5,124 +5,124 @@
 #include "globals.h"
 #include "goldsrc/abi.h"
 
-static bool gEnabled;
-static bool gHaveView;
-static vec3_t gOrigin;
-static vec3_t gAngles;
-static vec3_t gPlayerAngles;
-static cvar_t* gSpeed;
+static bool g_bEnabled;
+static bool g_bHaveView;
+static vec3_t g_vecOrigin;
+static vec3_t g_vecAngles;
+static vec3_t g_vecPlayerAngles;
+static cvar_t* g_pSpeed;
 
 void Freecam_Reset(void) {
-  gEnabled = false;
-  gHaveView = false;
+  g_bEnabled = false;
+  g_bHaveView = false;
 }
 
 bool Freecam_IsEnabled(void) {
-  return gEnabled;
+  return g_bEnabled;
 }
 
 static void Toggle(void) {
-  if (gEnabled) {
-    gEnabled = false;
-    gEnginefuncs.pfnConsolePrint("freecam: off\n");
+  if (g_bEnabled) {
+    g_bEnabled = false;
+    g_enginefuncs.pfnConsolePrint("freecam: off\n");
 
     return;
   }
 
   net_status_t status;
-  gEnginefuncs.pNetAPI->Status(&status);
-  if (!status.connected || !gHaveView) {
-    gEnginefuncs.pfnConsolePrint("freecam: not in game\n");
+  g_enginefuncs.pNetAPI->Status(&status);
+  if (!status.connected || !g_bHaveView) {
+    g_enginefuncs.pfnConsolePrint("freecam: not in game\n");
 
     return;
   }
 
-  gAngles[2] = 0;
-  gEnabled = true;
-  gEnginefuncs.pfnConsolePrint("freecam: on\n");
+  g_vecAngles[2] = 0;
+  g_bEnabled = true;
+  g_enginefuncs.pfnConsolePrint("freecam: on\n");
 }
 
 void Freecam_Initialize(void) {
-  gSpeed = gEnginefuncs.pfnRegisterVariable("cl_freecam_speed", "400", FCVAR_ARCHIVE);
-  gEnginefuncs.pfnAddCommand("freecam", Toggle);
+  g_pSpeed = g_enginefuncs.pfnRegisterVariable("cl_freecam_speed", "400", FCVAR_ARCHIVE);
+  g_enginefuncs.pfnAddCommand("freecam", Toggle);
 }
 
 void Freecam_BeforeCreateMove(void) {
-  if (!gEnabled)
+  if (!g_bEnabled)
     return;
 
   // let the client's input code turn the camera without leaving its angles in the player's state
-  gEnginefuncs.GetViewAngles(gPlayerAngles);
-  gEnginefuncs.SetViewAngles(gAngles);
+  g_enginefuncs.GetViewAngles(g_vecPlayerAngles);
+  g_enginefuncs.SetViewAngles(g_vecAngles);
 }
 
-void Freecam_CreateMove(float frametime, usercmd_t* cmd, int active) {
-  if (!gEnabled)
+void Freecam_CreateMove(float flFrametime, usercmd_t* pCmd, int iActive) {
+  if (!g_bEnabled)
     return;
 
-  gEnginefuncs.GetViewAngles(gAngles);
-  gEnginefuncs.SetViewAngles(gPlayerAngles);
+  g_enginefuncs.GetViewAngles(g_vecAngles);
+  g_enginefuncs.SetViewAngles(g_vecPlayerAngles);
 
-  if (active) {
-    vec3_t forward;
-    vec3_t right;
-    vec3_t up;
-    gEnginefuncs.pfnAngleVectors(gAngles, forward, right, up);
+  if (iActive) {
+    vec3_t vecForward;
+    vec3_t vecRight;
+    vec3_t vecUp;
+    g_enginefuncs.pfnAngleVectors(g_vecAngles, vecForward, vecRight, vecUp);
 
-    float forwardMove = (cmd->forwardmove > 0) - (cmd->forwardmove < 0);
-    float sideMove = (cmd->sidemove > 0) - (cmd->sidemove < 0);
+    float flForwardMove = (pCmd->forwardmove > 0) - (pCmd->forwardmove < 0);
+    float flSideMove = (pCmd->sidemove > 0) - (pCmd->sidemove < 0);
     // NOLINTBEGIN(hicpp-signed-bitwise)
-    float upMove = ((cmd->buttons & IN_JUMP) != 0) - ((cmd->buttons & IN_DUCK) != 0);
+    float flUpMove = ((pCmd->buttons & IN_JUMP) != 0) - ((pCmd->buttons & IN_DUCK) != 0);
     // NOLINTEND(hicpp-signed-bitwise)
-    upMove += (cmd->upmove > 0) - (cmd->upmove < 0);
+    flUpMove += (pCmd->upmove > 0) - (pCmd->upmove < 0);
 
-    vec3_t direction;
-    float lengthSquared = 0;
+    vec3_t vecDirection;
+    float flLengthSquared = 0;
     for (int i = 0; i < 3; i++) {
-      direction[i] = (forward[i] * forwardMove) + (right[i] * sideMove);
+      vecDirection[i] = (vecForward[i] * flForwardMove) + (vecRight[i] * flSideMove);
       if (i == 2)
-        direction[i] += upMove;
+        vecDirection[i] += flUpMove;
 
-      lengthSquared += direction[i] * direction[i];
+      flLengthSquared += vecDirection[i] * vecDirection[i];
     }
 
-    if (lengthSquared > 0) {
-      float distance = gSpeed->value * frametime / sqrtf(lengthSquared);
+    if (flLengthSquared > 0) {
+      float flDistance = g_pSpeed->value * flFrametime / sqrtf(flLengthSquared);
       for (int i = 0; i < 3; i++)
-        gOrigin[i] += direction[i] * distance;
+        g_vecOrigin[i] += vecDirection[i] * flDistance;
     }
   }
 
   for (int i = 0; i < 3; i++)
-    cmd->viewangles[i] = gPlayerAngles[i];
+    pCmd->viewangles[i] = g_vecPlayerAngles[i];
 
-  cmd->forwardmove = 0;
-  cmd->sidemove = 0;
-  cmd->upmove = 0;
-  cmd->buttons &= IN_SCORE;  // NOLINT(hicpp-signed-bitwise)
-  cmd->impulse = 0;
-  cmd->weaponselect = 0;
+  pCmd->forwardmove = 0;
+  pCmd->sidemove = 0;
+  pCmd->upmove = 0;
+  pCmd->buttons &= IN_SCORE;  // NOLINT(hicpp-signed-bitwise)
+  pCmd->impulse = 0;
+  pCmd->weaponselect = 0;
 }
 
 void Freecam_CalcRefdef(ref_params_t* params) {
-  if (!gEnabled) {
+  if (!g_bEnabled) {
     for (int i = 0; i < 3; i++) {
-      gOrigin[i] = params->vieworg[i];
-      gAngles[i] = params->viewangles[i];
+      g_vecOrigin[i] = params->vieworg[i];
+      g_vecAngles[i] = params->viewangles[i];
     }
 
-    gHaveView = true;
+    g_bHaveView = true;
 
     return;
   }
 
-  gEnginefuncs.GetViewAngles(params->cl_viewangles);
+  g_enginefuncs.GetViewAngles(params->cl_viewangles);
   for (int i = 0; i < 3; i++) {
-    params->vieworg[i] = gOrigin[i];
-    params->viewangles[i] = gAngles[i];
+    params->vieworg[i] = g_vecOrigin[i];
+    params->viewangles[i] = g_vecAngles[i];
   }
 
-  gEnginefuncs.pfnAngleVectors(params->viewangles, params->forward, params->right, params->up);
+  g_enginefuncs.pfnAngleVectors(params->viewangles, params->forward, params->right, params->up);
   params->nextView = 0;
   params->onlyClientDraw = 0;
 }

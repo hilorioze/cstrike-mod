@@ -10,49 +10,53 @@
 #include "hooks/studio.h"
 #include "loader.h"
 
-static void* (*real_dlsym)(void*, const char*);
+static void* (*g_pfnDlsymOriginal)(void*, const char*);
 
-void* RealDlsym(void* handle, const char* symbol) {
+void* RealDlsym(void* pHandle, const char* pszSymbol) {
   // take the next preloaded `dlsym`, not libc's: the steam overlay's `close` doesn't close anything
   // until the overlay's own `dlsym` has run
-  if (!real_dlsym) {
-    void* (*libcDlsym)(void*, const char*) = dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.0");
-    real_dlsym = libcDlsym(RTLD_NEXT, "dlsym");
+  if (!g_pfnDlsymOriginal) {
+    void* (*pfnLibcDlsym)(void*, const char*) = dlvsym(RTLD_NEXT, "dlsym", "GLIBC_2.0");
+    g_pfnDlsymOriginal = pfnLibcDlsym(RTLD_NEXT, "dlsym");
   }
 
   // glibc looks up `RTLD_NEXT` after the library `dlsym` returns to: jump instead of calling so it
   // returns straight to our caller
-  __attribute__((musttail)) return real_dlsym(handle, symbol);
+  __attribute__((musttail)) return g_pfnDlsymOriginal(pHandle, pszSymbol);
 }
 
 static struct {
-  const char* name;
-  const char* lib;
-  void* original;
-  void* hook;
-} dlsym_hooks[] = {
+  const char* pszName;
+  const char* pszLib;
+  void* pOriginal;
+  void* pHook;
+} g_rgDlsymHooks[] = {
     {"dlsym", NULL, NULL, dlsym},
     // no library filter: sdl gets the steam overlay's `XNextEvent`, which has to stay in the chain
-    {"XNextEvent", NULL, &gClipboardOrigFuncs.XNextEvent, Clipboard_NextEvent},
-    {"XSendEvent", NULL, &gClipboardOrigFuncs.XSendEvent, Clipboard_SendEvent},
-    {"Initialize", "cstrike/cl_dlls/client.so", &gClientOrigFuncs.Initialize, Initialize},
-    {"HUD_VidInit", "cstrike/cl_dlls/client.so", &gClientOrigFuncs.HUD_VidInit, HUD_VidInit},
-    {"CL_CreateMove", "cstrike/cl_dlls/client.so", &gClientOrigFuncs.CL_CreateMove, CL_CreateMove},
-    {"CL_IsThirdPerson", "cstrike/cl_dlls/client.so", &gClientOrigFuncs.CL_IsThirdPerson,
+    {"XNextEvent", NULL, &g_clipboardOrigFuncs.pfnXNextEvent, Clipboard_NextEvent},
+    {"XSendEvent", NULL, &g_clipboardOrigFuncs.pfnXSendEvent, Clipboard_SendEvent},
+    {"Initialize", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnInitialize, Initialize},
+    {"HUD_VidInit", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnHUD_VidInit, HUD_VidInit},
+    {"CL_CreateMove", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnCL_CreateMove,
+     CL_CreateMove},
+    {"CL_IsThirdPerson", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnCL_IsThirdPerson,
      CL_IsThirdPerson},
-    {"V_CalcRefdef", "cstrike/cl_dlls/client.so", &gClientOrigFuncs.V_CalcRefdef, V_CalcRefdef},
-    {"HUD_PostRunCmd", "cstrike/cl_dlls/client.so", &gClientOrigFuncs.HUD_PostRunCmd,
+    {"V_CalcRefdef", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnV_CalcRefdef, V_CalcRefdef},
+    {"HUD_PostRunCmd", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnHUD_PostRunCmd,
      HUD_PostRunCmd},
-    {"HUD_AddEntity", "cstrike/cl_dlls/client.so", &gClientOrigFuncs.HUD_AddEntity, HUD_AddEntity},
-    {"HUD_AddEntity", "cstrike/cl_dlls/client_orig.so", &gClientOrigFuncs.HUD_AddEntityNative,
+    {"HUD_AddEntity", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnHUD_AddEntity,
+     HUD_AddEntity},
+    {"HUD_AddEntity", "cstrike/cl_dlls/client_orig.so", &g_clientOrigFuncs.pfnHUD_AddEntityNative,
      HUD_AddEntityNative},
     {"HUD_DrawNormalTriangles", "cstrike/cl_dlls/client.so",
-     &gClientOrigFuncs.HUD_DrawNormalTriangles, HUD_DrawNormalTriangles},
-    {"HUD_Key_Event", "cstrike/cl_dlls/client.so", &gClientOrigFuncs.HUD_Key_Event, HUD_Key_Event},
+     &g_clientOrigFuncs.pfnHUD_DrawNormalTriangles, HUD_DrawNormalTriangles},
+    {"HUD_Key_Event", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnHUD_Key_Event,
+     HUD_Key_Event},
     {"HUD_GetStudioModelInterface", "cstrike/cl_dlls/client.so",
-     &gClientOrigFuncs.HUD_GetStudioModelInterface, HUD_GetStudioModelInterface},
+     &g_clientOrigFuncs.pfnHUD_GetStudioModelInterface, HUD_GetStudioModelInterface},
     {NULL}};
 
+// NOLINTNEXTLINE(readability-identifier-naming)
 __attribute__((visibility("default"))) void* dlsym(void* handle, const char* symbol) {
   // `RTLD_NEXT` lookups have to reach glibc through jumps only, see `RealDlsym`
   if (handle == RTLD_NEXT) {
@@ -62,17 +66,18 @@ __attribute__((visibility("default"))) void* dlsym(void* handle, const char* sym
   void* ptr = RealDlsym(handle, symbol);
   Dl_info info;
 
-  for (int i = 0; dlsym_hooks[i].name; i++) {
-    if (strcmp(symbol, dlsym_hooks[i].name) != 0)
+  for (int i = 0; g_rgDlsymHooks[i].pszName; i++) {
+    if (strcmp(symbol, g_rgDlsymHooks[i].pszName) != 0)
       continue;
 
-    if (dlsym_hooks[i].lib && (!dladdr(ptr, &info) || !strstr(info.dli_fname, dlsym_hooks[i].lib)))
+    if (g_rgDlsymHooks[i].pszLib &&
+        (!dladdr(ptr, &info) || !strstr(info.dli_fname, g_rgDlsymHooks[i].pszLib)))
       continue;
 
-    if (dlsym_hooks[i].original)
-      *(void**)dlsym_hooks[i].original = ptr;
+    if (g_rgDlsymHooks[i].pOriginal)
+      *(void**)g_rgDlsymHooks[i].pOriginal = ptr;
 
-    return dlsym_hooks[i].hook;
+    return g_rgDlsymHooks[i].pHook;
   }
 
   return ptr;

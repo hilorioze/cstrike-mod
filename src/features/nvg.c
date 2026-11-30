@@ -8,65 +8,69 @@
 #include "loader.h"
 
 static bool g_bServerHasNightVision;
-static client_hud_t* g_pHUD;
-static void (*gResetOriginal)(client_hud_nightvision_t* nightVision);
-static int (*gToggleOriginal)(client_hud_nightvision_t* nightVision, const char* name, int size,
-                              void* buffer);
+static CHud* g_pHud;
+// NOLINTBEGIN(readability-identifier-naming)
+static void (*g_pfnResetOriginal)(CHudNightVision* this);
+static int (*g_pfnToggleOriginal)(CHudNightVision* this, const char* pszName, int iSize,
+                                  void* pbuf);
+// NOLINTEND(readability-identifier-naming)
 
 enum {
   // bumped from the default `Com_RandomLong(750, 800)`
-  kNvgRadius = 1600,
+  NVG_RADIUS = 1600,
   // `NVG` in ascii
-  kNvgLightKey = 0x4e5647,
+  NVG_LIGHT_KEY = 0x4e5647,
 };
 
 // only night vision calls `EV_HLDM_CreateLight`, once per frame; each call adds an anonymous light
 // that lives 0.1s, so a varying number of them overlap and flicker: reuse one keyed light instead
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters,misc-unused-parameters)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters,misc-unused-parameters,readability-identifier-naming)
 static void CreateLight(float* origin, float radius, int r, int g, int b, float time) {
-  dlight_t* light = gEnginefuncs.pEfxAPI->CL_AllocDlight(kNvgLightKey);
+  dlight_t* pLight = g_enginefuncs.pEfxAPI->CL_AllocDlight(NVG_LIGHT_KEY);
   // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling)
-  memcpy(light->origin, origin, sizeof(light->origin));
-  light->radius = kNvgRadius;
-  light->color.r = 255;
-  light->color.g = 255;
-  light->color.b = 255;
-  light->die = gEnginefuncs.GetClientTime() + time;
+  memcpy(pLight->origin, origin, sizeof(pLight->origin));
+  pLight->radius = NVG_RADIUS;
+  pLight->color.r = 255;
+  pLight->color.g = 255;
+  pLight->color.b = 255;
+  pLight->die = g_enginefuncs.GetClientTime() + time;
 }
 
-static void Reset(client_hud_nightvision_t* nightVision) {
-  int enabled = nightVision->m_fOn;
+// NOLINTNEXTLINE(readability-identifier-naming)
+static void Reset(CHudNightVision* this) {
+  int iEnabled = this->m_fOn;
 
-  gResetOriginal(nightVision);
+  g_pfnResetOriginal(this);
 
   // the server's `ResetHUD` on every spawn turns night vision off; keep the client toggle and reset
   // only the alpha
   if (!g_bServerHasNightVision)
-    nightVision->m_fOn = enabled;
+    this->m_fOn = iEnabled;
 }
 
 // server toggle messages only apply to server night vision
-static int Toggle(client_hud_nightvision_t* nightVision, const char* name, int size, void* buffer) {
+// NOLINTNEXTLINE(readability-identifier-naming)
+static int Toggle(CHudNightVision* this, const char* pszName, int iSize, void* pbuf) {
   if (!g_bServerHasNightVision)
     return 1;
 
-  return gToggleOriginal(nightVision, name, size, buffer);
+  return g_pfnToggleOriginal(this, pszName, iSize, pbuf);
 }
 
-void Nvg_Initialize(void* clientModule) {
+void Nvg_Initialize(void* pClientModule) {
   g_bServerHasNightVision = false;
-  g_pHUD = RealDlsym(clientModule, "gHUD");
+  g_pHud = RealDlsym(pClientModule, "gHUD");
 
-  void* createLight = RealDlsym(clientModule, "_Z19EV_HLDM_CreateLightPffiiif");
-  if (DobbyHook(createLight, CreateLight, NULL) != 0)
+  void* pCreateLight = RealDlsym(pClientModule, "_Z19EV_HLDM_CreateLightPffiiif");
+  if (DobbyHook(pCreateLight, CreateLight, NULL) != 0)
     __builtin_trap();
 
-  void* reset = RealDlsym(clientModule, "_ZN15CHudNightVision5ResetEv");
-  if (DobbyHook(reset, Reset, (void**)&gResetOriginal) != 0)
+  void* pReset = RealDlsym(pClientModule, "_ZN15CHudNightVision5ResetEv");
+  if (DobbyHook(pReset, Reset, (void**)&g_pfnResetOriginal) != 0)
     __builtin_trap();
 
-  void* toggle = RealDlsym(clientModule, "_ZN15CHudNightVision17MsgFunc_NVGToggleEPKciPv");
-  if (DobbyHook(toggle, Toggle, (void**)&gToggleOriginal) != 0)
+  void* pToggle = RealDlsym(pClientModule, "_ZN15CHudNightVision17MsgFunc_NVGToggleEPKciPv");
+  if (DobbyHook(pToggle, Toggle, (void**)&g_pfnToggleOriginal) != 0)
     __builtin_trap();
 }
 
@@ -74,18 +78,18 @@ void Nvg_OnItemStatus(int iItemStatus) {
   bool bServerHasNightVision = (iItemStatus & 1) != 0;  // NOLINT(hicpp-signed-bitwise)
 
   if (bServerHasNightVision && !g_bServerHasNightVision)
-    g_pHUD->m_NightVision.m_fOn = 0;
+    g_pHud->m_NightVision.m_fOn = 0;
 
   g_bServerHasNightVision = bServerHasNightVision;
 }
 
-int Nvg_HandleKeyEvent(int down, const char* pszCurrentBinding) {
+int Nvg_HandleKeyEvent(int iDown, const char* pszCurrentBinding) {
   if (g_bServerHasNightVision || !pszCurrentBinding ||
       strcmp(pszCurrentBinding, "nightvision") != 0)
     return 0;
 
-  if (down)
-    g_pHUD->m_NightVision.m_fOn = !g_pHUD->m_NightVision.m_fOn;
+  if (iDown)
+    g_pHud->m_NightVision.m_fOn = !g_pHud->m_NightVision.m_fOn;
 
   return 1;
 }
@@ -95,9 +99,9 @@ int Nvg_ShouldSuppressOverlay(int x, int y, int w, int h, int r, int g, int b, i
 
   screenInfo.iSize = sizeof(screenInfo);
 
-  gEnginefuncs.pfnGetScreenInfo(&screenInfo);
+  g_enginefuncs.pfnGetScreenInfo(&screenInfo);
 
-  return g_pHUD->m_NightVision.m_fOn && x == 0 && y == 0 && w == screenInfo.iWidth &&
+  return g_pHud->m_NightVision.m_fOn && x == 0 && y == 0 && w == screenInfo.iWidth &&
          h == screenInfo.iHeight && r == 50 && g == 225 && b == 50 &&
-         a == g_pHUD->m_NightVision.m_iAlpha;
+         a == g_pHud->m_NightVision.m_iAlpha;
 }

@@ -86,65 +86,32 @@ typedef struct extra_player_info_s {
 typedef struct {
   int x;
   int y;
-} client_position_t;
-
-typedef struct {
-  int left;
-  int right;
-  int top;
-  int bottom;
-} client_wrect_t;
+} POSITION;
 
 typedef struct {
   void* vtable;
-  client_position_t m_pos;
+  POSITION m_pos;
   int m_type;
   int m_iFlags;
-} client_hud_base_t;
+} CHudBase;
 
 typedef struct {
   unsigned char r;
   unsigned char g;
   unsigned char b;
   unsigned char a;
-} client_rgba_t;
+} RGBA;
 
 typedef struct {
   float fExpire;
   float fBaseline;
   int x;
   int y;
-} client_damage_image_t;
+} DAMAGE_IMAGE;
 
-typedef struct {
-  int effect;
-  byte r1;
-  byte g1;
-  byte b1;
-  byte a1;
-  byte r2;
-  byte g2;
-  byte b2;
-  byte a2;
-  float x;
-  float y;
-  float fadein;
-  float fadeout;
-  float holdtime;
-  float fxtime;
-  const char* pName;
-  const char* pMessage;
-} client_internal_textmessage_t;
-
-typedef struct {
-  float x;
-  float y;
-  float z;
-} client_vector_t;
-
-typedef struct {
+typedef struct overviewInfo_s {
   char map[64];
-  client_vector_t origin;
+  Vector origin;
   float zoom;
   int layers;
   float layersHeights[1];
@@ -154,34 +121,34 @@ typedef struct {
   int insetWindowY;
   int insetWindowHeight;
   int insetWindowWidth;
-} client_overview_info_t;
+} overviewInfo_t;
 
-typedef struct {
+typedef struct overviewEntity_s {
   HSPRITE hSprite;
-  void* entity;
+  cl_entity_t* entity;
   double killTime;
-} client_overview_entity_t;
+} overviewEntity_t;
 
 typedef struct {
   void* vtable;
-  client_vector_t m_StartPoint;
-  client_vector_t m_EndPoint;
-  client_vector_t m_StartAngle;
-  client_vector_t m_EndAngle;
-  client_vector_t m_Center;
+  Vector m_StartPoint;
+  Vector m_EndPoint;
+  Vector m_StartAngle;
+  Vector m_EndAngle;
+  Vector m_Center;
   float m_StartFov;
   float m_EndFov;
   bool m_SmoothStart;
   bool m_SmoothEnd;
-} client_interpolation_t;
+} CInterpolation;
 
-typedef struct {
+typedef struct cameraWayPoint_s {
   float time;
-  client_vector_t position;
-  client_vector_t angle;
+  Vector position;
+  Vector angle;
   float fov;
   int flags;
-} client_camera_waypoint_t;
+} cameraWayPoint_t;
 
 typedef struct {
   client_textmessage_t* pMessage;
@@ -208,27 +175,27 @@ typedef struct {
   int fadeBlend;
   float charTime;
   float fadeTime;
-} client_message_parms_t;
+} message_parms_t;
 
 typedef struct {
   char szSpriteName[24];
   HSPRITE spr;
-  client_wrect_t rc;
+  wrect_t rc;
   unsigned char r;
   unsigned char g;
   unsigned char b;
   int bFlash;
-} client_hud_status_icon_t;
+} icon_sprite_t;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   float m_fFade;
-  client_rgba_t m_rgba;
+  RGBA m_rgba;
   void* m_pWeapon;
   int m_HUD_bucket0;
   int m_HUD_selection;
   HSPRITE m_hObserverCrosshair;
-  client_wrect_t m_rcObserverCrosshair;
+  wrect_t m_rcObserverCrosshair;
   int m_bObserverCrosshair;
   int m_iAmmoLastCheck;
   float m_flCrosshairDistance;
@@ -242,10 +209,10 @@ typedef struct {
   int m_iCurrentCrosshair;
   bool m_bAdditive;
   int m_iCrosshairScaleBase;
-} client_hud_ammo_t;
+} CHudAmmo;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_iHealth;
   int m_HUD_dmg_bio;
   int m_HUD_cross;
@@ -260,42 +227,42 @@ typedef struct {
   bool m_bDrawRadar;
   HSPRITE m_hSprite;
   HSPRITE m_hDamage;
-  client_wrect_t* m_hrad;
-  client_wrect_t* m_hradopaque;
+  wrect_t* m_hrad;
+  wrect_t* m_hradopaque;
   HSPRITE m_hRadar;
   HSPRITE m_hRadaropaque;
-  client_damage_image_t m_dmg[12];
+  DAMAGE_IMAGE m_dmg[12];
   int m_bitsDamage;
-} client_hud_health_t;
+} CHudHealth;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_iDrawCycle;
-  client_internal_textmessage_t m_HUDMessages[8];
+  client_textmessage_t m_HUDMessages[8];
   char m_HUDMessageText[8][128];
   int m_lastHudMessage;
-  client_overview_info_t m_OverviewData;
-  client_overview_entity_t m_OverviewEntities[128];
+  overviewInfo_t m_OverviewData;
+  overviewEntity_t m_OverviewEntities[128];
   int m_iObserverFlags;
   int m_iSpectatorNumber;
   float m_mapZoom;
-  client_vector_t m_mapOrigin;
-  void* m_drawnames;
-  void* m_drawcone;
-  void* m_drawstatus;
-  void* m_autoDirector;
-  void* m_pip;
-  void* m_scoreboard;
-  void* m_mode;
+  Vector m_mapOrigin;
+  cvar_t* m_drawnames;
+  cvar_t* m_drawcone;
+  cvar_t* m_drawstatus;
+  cvar_t* m_autoDirector;
+  cvar_t* m_pip;
+  cvar_t* m_scoreboard;
+  cvar_t* m_mode;
   qboolean m_chatEnabled;
   qboolean m_IsInterpolating;
   int m_ChaseEntity;
   int m_WayPoint;
   int m_NumWayPoints;
-  client_vector_t m_cameraOrigin;
-  client_vector_t m_cameraAngles;
-  client_interpolation_t m_WayInterpolation;
-  client_vector_t m_vPlayerPos[64];
+  Vector m_cameraOrigin;
+  Vector m_cameraAngles;
+  CInterpolation m_WayInterpolation;
+  Vector m_vPlayerPos[64];
   HSPRITE m_hsprPlayerBlue;
   HSPRITE m_hsprPlayerRed;
   HSPRITE m_hsprPlayer;
@@ -309,7 +276,7 @@ typedef struct {
   HSPRITE m_hsprBomb;
   HSPRITE m_hsprHostage;
   HSPRITE m_hsprBackpack;
-  void* m_MapSprite;
+  model_t* m_MapSprite;
   float m_flNextObserverInput;
   float m_FOV;
   float m_zoomDelta;
@@ -317,16 +284,16 @@ typedef struct {
   int m_lastPrimaryObject;
   int m_lastSecondaryObject;
   float m_lastAutoDirector;
-  client_camera_waypoint_t m_CamPath[32];
-} client_hud_spectator_t;
+  cameraWayPoint_t m_CamPath[32];
+} CHudSpectator;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_iGeigerRange;
-} client_hud_geiger_t;
+} CHudGeiger;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_HUD_suit_empty;
   int m_HUD_suit_full;
   int m_HUD_suithelmet_empty;
@@ -334,93 +301,93 @@ typedef struct {
   int m_iBat;
   float m_fFade;
   int m_iArmorType;
-} client_hud_battery_t;
+} CHudBattery;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   HSPRITE m_hSprite;
   int m_iPos;
-} client_hud_train_t;
+} CHudTrain;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   HSPRITE m_hSprite1;
   HSPRITE m_hSprite2;
   HSPRITE m_hBeam;
-  client_wrect_t* m_prc1;
-  client_wrect_t* m_prc2;
-  client_wrect_t* m_prcBeam;
+  wrect_t* m_prc1;
+  wrect_t* m_prc2;
+  wrect_t* m_prcBeam;
   float m_flBat;
   int m_iBat;
   int m_fOn;
   float m_fFade;
   int m_iWidth;
-} client_hud_flashlight_t;
+} CHudFlashlight;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   client_message_t m_pMessages[16];
   float m_startTime[16];
-  client_message_parms_t m_parms;
+  message_parms_t m_parms;
   float m_gameTitleTime;
   client_textmessage_t* m_pGameTitle;
   int m_HUD_title_life;
   int m_HUD_title_half;
-} client_hud_message_t;
+} CHudMessage;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   char m_szStatusText[1][128];
   char m_szStatusBar[1][128];
   int m_iStatusValues[8];
   int m_bReparseString;
   float* m_pflNameColors[1];
-} client_hud_status_bar_t;
+} CHudStatusBar;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_HUD_d_skull;
   int m_iDeathNoticeGap;
   int m_iDeathNoticeTop;
   int m_iDeathTextGap;
   int m_iDeathNoticeGapRight;
-} client_hud_death_notice_t;
+} CHudDeathNotice;
 
 typedef struct {
-  client_hud_base_t base;
-  void* m_HUD_saytext;
-  void* m_HUD_saytext_time;
-} client_hud_say_text_t;
+  CHudBase base;
+  cvar_t* m_HUD_saytext;
+  cvar_t* m_HUD_saytext_time;
+} CHudSayText;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_fMenuDisplayed;
   int m_bitsValidSlots;
   float m_flShutoffTime;
   int m_fWaitingForMore;
-} client_hud_menu_t;
+} CHudMenu;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_HUD_ammoicon;
   int m_iAmmoAmounts[4];
   float m_fFade;
-} client_hud_ammo_secondary_t;
+} CHudAmmoSecondary;
 
 typedef struct {
-  client_hud_base_t base;
-} client_hud_text_message_t;
+  CHudBase base;
+} CHudTextMessage;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_iCrossWidth;
   int m_bFlashOn;
   float m_tmNextFlash;
-  client_hud_status_icon_t m_IconList[4];
-} client_hud_status_icons_t;
+  icon_sprite_t m_IconList[4];
+} CHudStatusIcons;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_iAccount;
   int m_HUD_dollar;
   int m_HUD_minus;
@@ -431,10 +398,10 @@ typedef struct {
   int m_bShowDelta;
   int m_iBlinkCount;
   float m_fBlinkTime;
-} client_hud_account_balance_t;
+} CHudAccountBalance;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   float m_flTimeEnd;
   int m_HUD_stopwatch;
   float m_fFade;
@@ -442,10 +409,10 @@ typedef struct {
   float m_flNextToggle;
   int m_bPanicColor;
   int m_closestRight;
-} client_hud_round_timer_t;
+} CHudRoundTimer;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   float m_tmEnd;
   float m_tmStart;
   float m_tmNewPeriod;
@@ -456,17 +423,17 @@ typedef struct {
   int m_y0;
   int m_x1;
   int m_y1;
-} client_hud_progress_bar_t;
+} CHudProgressBar;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_fOn;
   int m_iAlpha;
   int m_iScopeTextureID;
-} client_hud_nightvision_t;
+} CHudNightVision;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   float m_flTimeEnd;
   int m_HUD_stopwatch;
   float m_fFade;
@@ -478,29 +445,29 @@ typedef struct {
   float m_flAlpha;
   float m_flFadeDelay;
   float m_flFadeStart;
-} client_hud_career_task_timer_t;
+} CHudCareerTaskTimer;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   HSPRITE m_hSprite;
-  client_wrect_t m_rect;
+  wrect_t m_rect;
   int m_alpha;
   float m_nextFlash;
   float m_flashInterval;
   int m_flashAlpha;
-} client_hud_scenario_status_t;
+} CHudScenarioStatus;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_iScopeTextureID;
   int m_iScopeNWTextureID;
   int m_iScopeNETextureID;
   int m_iScopeSWTextureID;
   int m_iScopeSETextureID;
-} client_hud_sniper_scope_t;
+} CHudSniperScope;
 
 typedef struct {
-  client_hud_base_t base;
+  CHudBase base;
   int m_hudfont;
   float m_flVGUI2StringTime;
   wchar_t m_wCharBuf[512];
@@ -509,7 +476,7 @@ typedef struct {
   float m_fB;
   int m_iX;
   int m_iY;
-} client_hud_vgui2_print_t;
+} CHudVGUI2Print;
 
 typedef struct {
   void* m_pHudList;
@@ -524,45 +491,45 @@ typedef struct {
   float m_flTime;
   float m_fOldTime;
   double m_flTimeDelta;
-  client_vector_t m_vecOrigin;
-  client_vector_t m_vecAngles;
+  Vector m_vecOrigin;
+  Vector m_vecAngles;
   int m_iKeyBits;
   int m_iHideHUDDisplay;
   int m_iFOV;
   int m_Teamplay;
   int m_iRes;
-  void* m_pCvarStealMouse;
-  void* m_pCvarDraw;
+  cvar_t* m_pCvarStealMouse;
+  cvar_t* m_pCvarDraw;
   int m_PlayerFOV[64];
   int m_iFontHeight;
   int m_iFontEngineHeight;
-  void* default_fov;
+  cvar_t* default_fov;
   HSPRITE* m_rghSprites;
-  client_wrect_t* m_rgrcRects;
+  wrect_t* m_rgrcRects;
   char* m_rgszSpriteNames;
-  client_hud_ammo_t m_Ammo;
-  client_hud_health_t m_Health;
-  client_hud_spectator_t m_Spectator;
-  client_hud_geiger_t m_Geiger;
-  client_hud_battery_t m_Battery;
-  client_hud_train_t m_Train;
-  client_hud_flashlight_t m_Flash;
-  client_hud_message_t m_Message;
-  client_hud_status_bar_t m_StatusBar;
-  client_hud_death_notice_t m_DeathNotice;
-  client_hud_say_text_t m_SayText;
-  client_hud_menu_t m_Menu;
-  client_hud_ammo_secondary_t m_AmmoSecondary;
-  client_hud_text_message_t m_TextMessage;
-  client_hud_status_icons_t m_StatusIcons;
-  client_hud_account_balance_t m_accountBalance;
-  client_hud_round_timer_t m_roundTimer;
-  client_hud_progress_bar_t m_progressBar;
-  client_hud_nightvision_t m_NightVision;
-  client_hud_career_task_timer_t m_careerTaskTimer;
-  client_hud_scenario_status_t m_scenarioStatus;
-  client_hud_sniper_scope_t m_sniperScope;
-  client_hud_vgui2_print_t m_VGUI2Print;
+  CHudAmmo m_Ammo;
+  CHudHealth m_Health;
+  CHudSpectator m_Spectator;
+  CHudGeiger m_Geiger;
+  CHudBattery m_Battery;
+  CHudTrain m_Train;
+  CHudFlashlight m_Flash;
+  CHudMessage m_Message;
+  CHudStatusBar m_StatusBar;
+  CHudDeathNotice m_DeathNotice;
+  CHudSayText m_SayText;
+  CHudMenu m_Menu;
+  CHudAmmoSecondary m_AmmoSecondary;
+  CHudTextMessage m_TextMessage;
+  CHudStatusIcons m_StatusIcons;
+  CHudAccountBalance m_accountBalance;
+  CHudRoundTimer m_roundTimer;
+  CHudProgressBar m_progressBar;
+  CHudNightVision m_NightVision;
+  CHudCareerTaskTimer m_careerTaskTimer;
+  CHudScenarioStatus m_scenarioStatus;
+  CHudSniperScope m_sniperScope;
+  CHudVGUI2Print m_VGUI2Print;
   SCREENINFO_t m_scrinfo;
   int m_iWeaponBits;
   bool m_fPlayerDead;
@@ -578,8 +545,8 @@ typedef struct {
   bool m_autoBuyStringSent;
   bool m_rebuyStringSent;
   struct {
-    int* start;
-    int* finish;
-    int* end;
+    int* _M_start;           // NOLINT(bugprone-reserved-identifier)
+    int* _M_finish;          // NOLINT(bugprone-reserved-identifier)
+    int* _M_end_of_storage;  // NOLINT(bugprone-reserved-identifier)
   } m_botVoiceEntities;
-} client_hud_t;
+} CHud;

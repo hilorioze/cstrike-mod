@@ -4,7 +4,7 @@
 
 #include "auth/crypto.h"
 
-static const uint8_t kSbox[256] = {
+static const uint8_t AES_SBOX[256] = {
     0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
     0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
     0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
@@ -23,73 +23,74 @@ static const uint8_t kSbox[256] = {
     0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
 };
 
-static uint8_t MultiplyByTwo(uint8_t value) {
-  return (uint8_t)((value << 1U) ^ ((value >> 7U) * 0x1bU));
+static uint8_t MultiplyByTwo(uint8_t ubValue) {
+  return (uint8_t)((ubValue << 1U) ^ ((ubValue >> 7U) * 0x1bU));
 }
 
 // revemu uses rijndael with a 256-bit block, not aes's 128-bit one
-void AuthCrypto_Encrypt(const uint8_t key[32], const uint8_t input[32], uint8_t output[32]) {
-  uint8_t roundKeys[480];
-  memcpy(roundKeys, key, 32);
-  uint8_t roundConstant = 1;
+void AuthCrypto_Encrypt(const uint8_t ubKey[32], const uint8_t ubInput[32], uint8_t ubOutput[32]) {
+  uint8_t rgubRoundKeys[480];
+  memcpy(rgubRoundKeys, ubKey, 32);
+  uint8_t ubRoundConstant = 1;
 
-  for (size_t offset = 32; offset < sizeof(roundKeys); offset += 4) {
-    uint8_t word[4];
-    memcpy(word, roundKeys + offset - 4, sizeof(word));
+  for (size_t nOffset = 32; nOffset < sizeof(rgubRoundKeys); nOffset += 4) {
+    uint8_t rgubWord[4];
+    memcpy(rgubWord, rgubRoundKeys + nOffset - 4, sizeof(rgubWord));
 
-    if (offset % 32 == 0) {
-      uint8_t first = word[0];
-      word[0] = kSbox[word[1]] ^ roundConstant;
-      word[1] = kSbox[word[2]];
-      word[2] = kSbox[word[3]];
-      word[3] = kSbox[first];
-      roundConstant = MultiplyByTwo(roundConstant);
-    } else if (offset % 32 == 16) {
+    if (nOffset % 32 == 0) {
+      uint8_t ubFirst = rgubWord[0];
+      rgubWord[0] = AES_SBOX[rgubWord[1]] ^ ubRoundConstant;
+      rgubWord[1] = AES_SBOX[rgubWord[2]];
+      rgubWord[2] = AES_SBOX[rgubWord[3]];
+      rgubWord[3] = AES_SBOX[ubFirst];
+      ubRoundConstant = MultiplyByTwo(ubRoundConstant);
+    } else if (nOffset % 32 == 16) {
       for (size_t i = 0; i < 4; i++)
-        word[i] = kSbox[word[i]];
+        rgubWord[i] = AES_SBOX[rgubWord[i]];
     }
 
     for (size_t i = 0; i < 4; i++)
-      roundKeys[offset + i] = roundKeys[offset - 32 + i] ^ word[i];
+      rgubRoundKeys[nOffset + i] = rgubRoundKeys[nOffset - 32 + i] ^ rgubWord[i];
   }
 
-  uint8_t state[32];
-  for (size_t i = 0; i < sizeof(state); i++)
-    state[i] = input[i] ^ roundKeys[i];
+  uint8_t rgubState[32];
+  for (size_t i = 0; i < sizeof(rgubState); i++)
+    rgubState[i] = ubInput[i] ^ rgubRoundKeys[i];
 
-  static const size_t shifts[] = {0, 1, 3, 4};
-  for (size_t round = 1; round <= 14; round++) {
-    uint8_t shifted[32];
-    for (size_t row = 0; row < 4; row++) {
-      for (size_t column = 0; column < 8; column++)
-        shifted[4 * column + row] = kSbox[state[4 * ((column + shifts[row]) % 8) + row]];
+  static const size_t rgnShifts[] = {0, 1, 3, 4};
+  for (size_t nRound = 1; nRound <= 14; nRound++) {
+    uint8_t rgubShifted[32];
+    for (size_t nRow = 0; nRow < 4; nRow++) {
+      for (size_t nColumn = 0; nColumn < 8; nColumn++)
+        rgubShifted[4 * nColumn + nRow] =
+            AES_SBOX[rgubState[4 * ((nColumn + rgnShifts[nRow]) % 8) + nRow]];
     }
 
-    if (round != 14) {
-      for (size_t column = 0; column < 8; column++) {
-        uint8_t* value = shifted + 4 * column;
-        uint8_t first = value[0];
-        uint8_t sum = value[0] ^ value[1] ^ value[2] ^ value[3];
-        value[0] ^= sum ^ MultiplyByTwo(value[0] ^ value[1]);
-        value[1] ^= sum ^ MultiplyByTwo(value[1] ^ value[2]);
-        value[2] ^= sum ^ MultiplyByTwo(value[2] ^ value[3]);
-        value[3] ^= sum ^ MultiplyByTwo(value[3] ^ first);
+    if (nRound != 14) {
+      for (size_t nColumn = 0; nColumn < 8; nColumn++) {
+        uint8_t* pubValue = rgubShifted + 4 * nColumn;
+        uint8_t ubFirst = pubValue[0];
+        uint8_t ubSum = pubValue[0] ^ pubValue[1] ^ pubValue[2] ^ pubValue[3];
+        pubValue[0] ^= ubSum ^ MultiplyByTwo(pubValue[0] ^ pubValue[1]);
+        pubValue[1] ^= ubSum ^ MultiplyByTwo(pubValue[1] ^ pubValue[2]);
+        pubValue[2] ^= ubSum ^ MultiplyByTwo(pubValue[2] ^ pubValue[3]);
+        pubValue[3] ^= ubSum ^ MultiplyByTwo(pubValue[3] ^ ubFirst);
       }
     }
 
-    for (size_t i = 0; i < sizeof(state); i++)
-      state[i] = shifted[i] ^ roundKeys[32 * round + i];
+    for (size_t i = 0; i < sizeof(rgubState); i++)
+      rgubState[i] = rgubShifted[i] ^ rgubRoundKeys[32 * nRound + i];
   }
 
-  memcpy(output, state, sizeof(state));
+  memcpy(ubOutput, rgubState, sizeof(rgubState));
 }
 
-static uint32_t RotateRight(uint32_t value, unsigned int count) {
-  return (value >> count) | (value << (32U - count));
+static uint32_t RotateRight(uint32_t unValue, unsigned int uCount) {
+  return (unValue >> uCount) | (unValue << (32U - uCount));
 }
 
-void AuthCrypto_Digest(const uint8_t input[32], uint8_t output[32]) {
-  static const uint32_t constants[64] = {
+void AuthCrypto_Digest(const uint8_t ubInput[32], uint8_t ubOutput[32]) {
+  static const uint32_t rgunConstants[64] = {
       0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
       0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
       0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
@@ -101,48 +102,49 @@ void AuthCrypto_Digest(const uint8_t input[32], uint8_t output[32]) {
       0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
       0xc67178f2,
   };
-  static const uint32_t initial[8] = {
+  static const uint32_t rgunInitial[8] = {
       0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
       0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
   };
 
-  uint32_t words[64] = {0};
+  uint32_t rgunWords[64] = {0};
   for (size_t i = 0; i < 8; i++) {
-    words[i] = ((uint32_t)input[4 * i] << 24U) | ((uint32_t)input[4 * i + 1] << 16U) |
-               ((uint32_t)input[4 * i + 2] << 8U) | input[4 * i + 3];
+    rgunWords[i] = ((uint32_t)ubInput[4 * i] << 24U) | ((uint32_t)ubInput[4 * i + 1] << 16U) |
+                   ((uint32_t)ubInput[4 * i + 2] << 8U) | ubInput[4 * i + 3];
   }
-  words[8] = 0x80000000;
-  words[15] = 256;
+  rgunWords[8] = 0x80000000;
+  rgunWords[15] = 256;
 
   for (size_t i = 16; i < 64; i++) {
-    uint32_t sigma0 =
-        RotateRight(words[i - 15], 7) ^ RotateRight(words[i - 15], 18) ^ (words[i - 15] >> 3U);
-    uint32_t sigma1 =
-        RotateRight(words[i - 2], 17) ^ RotateRight(words[i - 2], 19) ^ (words[i - 2] >> 10U);
-    words[i] = words[i - 16] + sigma0 + words[i - 7] + sigma1;
+    uint32_t unSigma0 = RotateRight(rgunWords[i - 15], 7) ^ RotateRight(rgunWords[i - 15], 18) ^
+                        (rgunWords[i - 15] >> 3U);
+    uint32_t unSigma1 = RotateRight(rgunWords[i - 2], 17) ^ RotateRight(rgunWords[i - 2], 19) ^
+                        (rgunWords[i - 2] >> 10U);
+    rgunWords[i] = rgunWords[i - 16] + unSigma0 + rgunWords[i - 7] + unSigma1;
   }
 
-  uint32_t state[8];
-  memcpy(state, initial, sizeof(state));
+  uint32_t rgunState[8];
+  memcpy(rgunState, rgunInitial, sizeof(rgunState));
   for (size_t i = 0; i < 64; i++) {
-    uint32_t sum1 =
-        RotateRight(state[4], 6) ^ RotateRight(state[4], 11) ^ RotateRight(state[4], 25);
-    uint32_t choice = (state[4] & state[5]) ^ (~state[4] & state[6]);
-    uint32_t temp1 = state[7] + sum1 + choice + constants[i] + words[i];
-    uint32_t sum0 =
-        RotateRight(state[0], 2) ^ RotateRight(state[0], 13) ^ RotateRight(state[0], 22);
-    uint32_t majority = (state[0] & state[1]) ^ (state[0] & state[2]) ^ (state[1] & state[2]);
+    uint32_t unSum1 = RotateRight(rgunState[4], 6) ^ RotateRight(rgunState[4], 11) ^
+                      RotateRight(rgunState[4], 25);
+    uint32_t unChoice = (rgunState[4] & rgunState[5]) ^ (~rgunState[4] & rgunState[6]);
+    uint32_t unTemp1 = rgunState[7] + unSum1 + unChoice + rgunConstants[i] + rgunWords[i];
+    uint32_t unSum0 = RotateRight(rgunState[0], 2) ^ RotateRight(rgunState[0], 13) ^
+                      RotateRight(rgunState[0], 22);
+    uint32_t unMajority = (rgunState[0] & rgunState[1]) ^ (rgunState[0] & rgunState[2]) ^
+                          (rgunState[1] & rgunState[2]);
 
     for (size_t j = 7; j > 0; j--)
-      state[j] = state[j - 1];
+      rgunState[j] = rgunState[j - 1];
 
-    state[4] += temp1;
-    state[0] = temp1 + sum0 + majority;
+    rgunState[4] += unTemp1;
+    rgunState[0] = unTemp1 + unSum0 + unMajority;
   }
 
   for (size_t i = 0; i < 8; i++) {
-    uint32_t value = state[i] + initial[i];
+    uint32_t unValue = rgunState[i] + rgunInitial[i];
     for (size_t j = 0; j < 4; j++)
-      output[4 * i + j] = (uint8_t)(value >> (24U - 8U * j));
+      ubOutput[4 * i + j] = (uint8_t)(unValue >> (24U - 8U * j));
   }
 }

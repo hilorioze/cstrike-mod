@@ -1,3 +1,3 @@
 #pragma once
 
-void Chat_Initialize(void* clientModule);
+void Chat_Initialize(void* pClientModule);

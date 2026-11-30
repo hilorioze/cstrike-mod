@@ -3,39 +3,39 @@
 #include "goldsrc/abi.h"
 #include "server.h"
 
-static bool gReleaseJump;
-static bool gJumpUpInAir;
+static bool g_bReleaseJump;
+static bool g_bJumpUpInAir;
 
-void Bhop_OnPostRunCmd(const local_state_t* to) {
-  bool onGround = to->client.flags & FL_ONGROUND;  // NOLINT(hicpp-signed-bitwise)
+void Bhop_OnPostRunCmd(const local_state_t* pTo) {
+  bool bOnGround = pTo->client.flags & FL_ONGROUND;  // NOLINT(hicpp-signed-bitwise)
 
   // swimming and ladders need jump held, so only airborne walking releases it
-  gReleaseJump = PlayerState_IsAlive(to) && !onGround && to->client.waterlevel < 2 &&
-                 to->playerstate.movetype == MOVETYPE_WALK;
+  g_bReleaseJump = PlayerState_IsAlive(pTo) && !bOnGround && pTo->client.waterlevel < 2 &&
+                   pTo->playerstate.movetype == MOVETYPE_WALK;
 }
 
-void Bhop_CreateMove(usercmd_t* cmd) {
-  if (!gReleaseJump || !Server_IsFeatureEnabled(kFeatureBhop)) {
-    gJumpUpInAir = false;
+void Bhop_CreateMove(usercmd_t* pCmd) {
+  if (!g_bReleaseJump || !Server_IsFeatureEnabled(FEATURE_BHOP)) {
+    g_bJumpUpInAir = false;
 
     return;
   }
 
-  bool jump = cmd->buttons & IN_JUMP;  // NOLINT(hicpp-signed-bitwise)
-  if (!jump) {
-    gJumpUpInAir = true;
+  bool bJump = pCmd->buttons & IN_JUMP;  // NOLINT(hicpp-signed-bitwise)
+  if (!bJump) {
+    g_bJumpUpInAir = true;
 
     return;
   }
 
   // let one command of a jump pressed again in the air through for server double jumps
-  if (gJumpUpInAir) {
-    gJumpUpInAir = false;
+  if (g_bJumpUpInAir) {
+    g_bJumpUpInAir = false;
 
     return;
   }
 
   // a jump only starts when the previous command had jump released, so releasing it in the air
   // lets a held jump fire again on landing
-  cmd->buttons &= ~IN_JUMP;  // NOLINT(hicpp-signed-bitwise)
+  pCmd->buttons &= ~IN_JUMP;  // NOLINT(hicpp-signed-bitwise)
 }

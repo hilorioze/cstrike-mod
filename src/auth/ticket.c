@@ -4,128 +4,138 @@
 
 #include "auth/crypto.h"
 #include "auth/ticket.h"
+#include "steam/abi.h"
 
 enum {
-  kSteamIdHigh = 0x01100001,   // public universe, individual account, desktop instance
-  kRevSignature = 0x00726576,  // `'rev'` as an msvc multichar constant
-  kSteamEmuVolumeXor = 0xc9710266U,
+  REV_SIGNATURE = 0x00726576,  // `'rev'` as an msvc multichar constant
+  STEAM_EMU_VOLUME_XOR = 0xc9710266U,
 };
 
 // wire lengths include the legacy formats' unused tails
 static const struct {
-  const char* name;
-  size_t size;
-  size_t keyLimit;
-} kFormats[kAuthKindCount] = {
-    [kAuthSteam] = {"steam", 0, 0},
-    [kAuthNoSteam] = {"nosteam", 0, 0},
-    [kAuthOldRevEmu] = {"oldrevemu", 10, 0},
-    [kAuthSteamEmu] = {"steamemu", 768, 0},
-    [kAuthRevEmu] = {"revemu", 152, 127},
-    [kAuthSC2009] = {"sc2009", 178, 32},
-    [kAuthRevEmu2013] = {"revemu2013", 194, 32},
-    [kAuthAVSMP] = {"avsmp", 28, 0},
-    [kAuthSetti] = {"setti", 768, 0},
+  const char* pszName;
+  size_t nSize;
+  size_t nKeyLimit;
+} TICKET_FORMATS[AUTH_KIND_COUNT] = {
+    [AUTH_STEAM] = {"steam", 0, 0},
+    [AUTH_NO_STEAM] = {"nosteam", 0, 0},
+    [AUTH_OLD_REV_EMU] = {"oldrevemu", 10, 0},
+    [AUTH_STEAM_EMU] = {"steamemu", 768, 0},
+    [AUTH_REV_EMU] = {"revemu", 152, 127},
+    [AUTH_SC2009] = {"sc2009", 178, 32},
+    [AUTH_REV_EMU_2013] = {"revemu2013", 194, 32},
+    [AUTH_AVSMP] = {"avsmp", 28, 0},
+    [AUTH_SETTI] = {"setti", 768, 0},
 };
 
-auth_kind_t AuthTicket_FindKind(const char* name) {
-  for (int i = 0; i < kAuthKindCount; i++) {
-    if (strcmp(name, kFormats[i].name) == 0)
+auth_kind_t AuthTicket_FindKind(const char* pszName) {
+  for (int i = 0; i < AUTH_KIND_COUNT; i++) {
+    if (strcmp(pszName, TICKET_FORMATS[i].pszName) == 0)
       return (auth_kind_t)i;
   }
 
-  return kAuthInvalid;
+  return AUTH_INVALID;
 }
 
 const char* AuthTicket_GetName(auth_kind_t kind) {
-  return kFormats[kind].name;
+  return TICKET_FORMATS[kind].pszName;
 }
 
 size_t AuthTicket_GetSize(auth_kind_t kind) {
-  return kFormats[kind].size;
+  return TICKET_FORMATS[kind].nSize;
 }
 
 size_t AuthTicket_GetKeyLimit(auth_kind_t kind) {
-  return kFormats[kind].keyLimit;
+  return TICKET_FORMATS[kind].nKeyLimit;
 }
 
-static void Write32(uint8_t* ticket, size_t offset, uint32_t value) {
+static void Write32(uint8_t* pubTicket, size_t nOffset, uint32_t unValue) {
   for (size_t i = 0; i < 4; i++)
-    ticket[offset + i] = (uint8_t)(value >> (8U * i));
+    pubTicket[nOffset + i] = (uint8_t)(unValue >> (8U * i));
 }
 
-static uint32_t RevHash(const char* key) {
-  uint32_t hash = 0x4e67c6a7;
+// the upper half of the steam id the tickets claim: an individual desktop account in the public
+// universe
+static uint32_t GetSteamIdHigh(void) {
+  CSteamID steamId = {.m_steamid.m_comp = {.m_unAccountInstance = k_unSteamUserDesktopInstance,
+                                           .m_EAccountType = k_EAccountTypeIndividual,
+                                           .m_EUniverse = k_EUniversePublic}};
+
+  return (uint32_t)(steamId.m_steamid.m_unAll64Bits >> 32U);
+}
+
+static uint32_t RevHash(const char* pszKey) {
+  uint32_t unHash = 0x4e67c6a7;
   // the emulators hash the key as signed chars
-  for (; *key; key++)
-    hash ^= (hash >> 2U) + (uint32_t)(int32_t)(int8_t)*key + (32U * hash);
+  for (; *pszKey; pszKey++)
+    unHash ^= (unHash >> 2U) + (uint32_t)(int32_t)(int8_t)*pszKey + (32U * unHash);
 
-  return hash;
+  return unHash;
 }
 
-static void GenerateRevTicket(uint8_t* ticket, const auth_ticket_config_t* config) {
-  uint32_t hash = RevHash(config->key);
-  Write32(ticket, 0, config->kind == kAuthRevEmu ? 0x4a : 0x53);
-  Write32(ticket, 4, hash);
-  Write32(ticket, 8, kRevSignature);
-  Write32(ticket, 16, hash << 1U);
-  Write32(ticket, 20, kSteamIdHigh);
+static void GenerateRevTicket(uint8_t* pubTicket, const auth_ticket_config_t* pConfig) {
+  uint32_t unHash = RevHash(pConfig->pszKey);
+  Write32(pubTicket, 0, pConfig->kind == AUTH_REV_EMU ? 0x4a : 0x53);
+  Write32(pubTicket, 4, unHash);
+  Write32(pubTicket, 8, REV_SIGNATURE);
+  Write32(pubTicket, 16, unHash << 1U);
+  Write32(pubTicket, 20, GetSteamIdHigh());
 
-  size_t keyLength = strlen(config->key);
-  if (config->kind == kAuthRevEmu) {
-    memcpy(ticket + 24, config->key, keyLength);
+  size_t nKeyLength = strlen(pConfig->pszKey);
+  if (pConfig->kind == AUTH_REV_EMU) {
+    memcpy(pubTicket + 24, pConfig->pszKey, nKeyLength);
 
     return;
   }
 
-  size_t dataOffset = 24;
-  if (config->kind == kAuthRevEmu2013) {
+  size_t nDataOffset = 24;
+  if (pConfig->kind == AUTH_REV_EMU_2013) {
     // copied from the original revemu2013 generator; reunion doesn't read these fields
-    uint32_t now = (uint32_t)time(NULL);
-    Write32(ticket, 24, now + 90123U);
-    ticket[27] = (uint8_t)~(ticket[27] + ticket[24]);
-    Write32(ticket, 28, ~now);
-    Write32(ticket, 32, (hash << 1U) >> 3U);
-    dataOffset = 40;
+    uint32_t unNow = (uint32_t)time(NULL);
+    Write32(pubTicket, 24, unNow + 90123U);
+    pubTicket[27] = (uint8_t)~(pubTicket[27] + pubTicket[24]);
+    Write32(pubTicket, 28, ~unNow);
+    Write32(pubTicket, 32, (unHash << 1U) >> 3U);
+    nDataOffset = 40;
   }
 
-  uint8_t authData[32] = {0};
-  memcpy(authData, config->key, keyLength);
-  static const uint8_t encryptionKey[] = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
-  static const uint8_t wrappingKey[] = "_YOU_SERIOUSLY_NEED_TO_GET_LAID_";
-  AuthCrypto_Encrypt(encryptionKey, authData, ticket + dataOffset);
-  AuthCrypto_Encrypt(wrappingKey, encryptionKey, ticket + dataOffset + 32);
-  AuthCrypto_Digest(authData, ticket + dataOffset + 64);
+  uint8_t rgubAuthData[32] = {0};
+  memcpy(rgubAuthData, pConfig->pszKey, nKeyLength);
+  static const uint8_t rgubEncryptionKey[] = "0123456789ABCDEFGHIJKLMNOPQRSTUV";
+  static const uint8_t rgubWrappingKey[] = "_YOU_SERIOUSLY_NEED_TO_GET_LAID_";
+  AuthCrypto_Encrypt(rgubEncryptionKey, rgubAuthData, pubTicket + nDataOffset);
+  AuthCrypto_Encrypt(rgubWrappingKey, rgubEncryptionKey, pubTicket + nDataOffset + 32);
+  AuthCrypto_Digest(rgubAuthData, pubTicket + nDataOffset + 64);
 }
 
-void AuthTicket_Generate(uint8_t* ticket, const auth_ticket_config_t* config) {
-  memset(ticket, 0, AuthTicket_GetSize(config->kind));
+void AuthTicket_Generate(uint8_t* pubTicket, const auth_ticket_config_t* pConfig) {
+  memset(pubTicket, 0, AuthTicket_GetSize(pConfig->kind));
 
-  switch (config->kind) {
-    case kAuthOldRevEmu:
-      Write32(ticket, 0, 0xffff);
-      Write32(ticket, 4, config->volumeId);
+  switch (pConfig->kind) {
+    case AUTH_OLD_REV_EMU:
+      Write32(pubTicket, 0, 0xffff);
+      Write32(pubTicket, 4, pConfig->unVolumeId);
       break;
-    case kAuthSteamEmu:
-      Write32(ticket, 80, UINT32_MAX);
+    case AUTH_STEAM_EMU:
+      Write32(pubTicket, 80, UINT32_MAX);
       // steamemu sends the volume serial xored
-      Write32(ticket, 84, (config->volumeId ^ kSteamEmuVolumeXor) & 0x7fffffffU);
+      Write32(pubTicket, 84, (pConfig->unVolumeId ^ STEAM_EMU_VOLUME_XOR) & 0x7fffffffU);
       break;
-    case kAuthRevEmu:
-    case kAuthSC2009:
-    case kAuthRevEmu2013:
-      GenerateRevTicket(ticket, config);
+    case AUTH_REV_EMU:
+    case AUTH_SC2009:
+    case AUTH_REV_EMU_2013:
+      GenerateRevTicket(pubTicket, pConfig);
       break;
-    case kAuthAVSMP:
-      Write32(ticket, 0, 0x14);
-      Write32(ticket, 12, config->accountId);
-      Write32(ticket, 16, kSteamIdHigh);
+    case AUTH_AVSMP:
+      Write32(pubTicket, 0, 0x14);
+      Write32(pubTicket, 12, pConfig->unAccountId);
+      Write32(pubTicket, 16, GetSteamIdHigh());
       break;
-    case kAuthSetti:
-      Write32(ticket, 0, 0xd4ca7f7b);
-      Write32(ticket, 4, 0xc7db6023);
-      Write32(ticket, 8, 0x6d6a2e1f);
-      Write32(ticket, 20, 0xb4c43105);
+    case AUTH_SETTI:
+      Write32(pubTicket, 0, 0xd4ca7f7b);
+      Write32(pubTicket, 4, 0xc7db6023);
+      Write32(pubTicket, 8, 0x6d6a2e1f);
+      Write32(pubTicket, 20, 0xb4c43105);
       break;
     default:
       break;

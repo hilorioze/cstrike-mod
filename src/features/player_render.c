@@ -30,7 +30,7 @@ model_t* PlayerRender_SetupPlayerModel(int iPlayer) {
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 int PlayerRender_ShouldRenderModelPair(const entity_state_t* pPlayer, model_t** ppUserModel,
                                        model_t** ppModelIndex) {
-  if (!Server_IsFeatureEnabled(kFeatureModelIndex))
+  if (!Server_IsFeatureEnabled(FEATURE_MODEL_INDEX))
     return 0;
 
   int iPerspectiveTeam = 0;
@@ -40,17 +40,17 @@ int PlayerRender_ShouldRenderModelPair(const entity_state_t* pPlayer, model_t** 
       pPlayer->number == iPerspectiveIndex || Scoreboard_IsPlayerDead(pPlayer->number))
     return 0;
 
-  short iPlayerTeam = PlayerState_GetTeam(pPlayer->number);
+  short sPlayerTeam = PlayerState_GetTeam(pPlayer->number);
 
   if (iPerspectiveTeam == TEAM_SPECTATOR || iPerspectiveTeam == TEAM_UNASSIGNED ||
-      iPlayerTeam == TEAM_SPECTATOR || iPlayerTeam == TEAM_UNASSIGNED ||
-      iPlayerTeam == iPerspectiveTeam)
+      sPlayerTeam == TEAM_SPECTATOR || sPlayerTeam == TEAM_UNASSIGNED ||
+      sPlayerTeam == iPerspectiveTeam)
     return 0;
 
   int iPlayer = pPlayer->number - 1;
   // resolve the visual model from the player's `model` userinfo key
   model_t* pUserModel = g_pfnOriginalSetupPlayerModel(iPlayer);
-  model_t* pModelIndex = gEngineStudio.GetModelByIndex(pPlayer->modelindex);
+  model_t* pModelIndex = g_engineStudio.GetModelByIndex(pPlayer->modelindex);
 
   if (!pUserModel || !pModelIndex || ModelsMatch(pUserModel, pModelIndex))
     return 0;
@@ -62,16 +62,16 @@ int PlayerRender_ShouldRenderModelPair(const entity_state_t* pPlayer, model_t** 
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-void PlayerRender_GetModelIndexRender(const cl_entity_t* pEntity, int* pRenderMode,
-                                      int* pRenderAmount) {
-  *pRenderMode = pEntity->curstate.rendermode;
-  *pRenderAmount = pEntity->curstate.renderamt;
+void PlayerRender_GetModelIndexRender(const cl_entity_t* pEntity, int* piRenderMode,
+                                      int* piRenderAmount) {
+  *piRenderMode = pEntity->curstate.rendermode;
+  *piRenderAmount = pEntity->curstate.renderamt;
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-void PlayerRender_GetUserModelRender(int* pRenderMode, int* pRenderAmount) {
-  *pRenderMode = kRenderTransTexture;
-  *pRenderAmount = 128;
+void PlayerRender_GetUserModelRender(int* piRenderMode, int* piRenderAmount) {
+  *piRenderMode = kRenderTransTexture;
+  *piRenderAmount = 128;
 }
 
 int PlayerRender_ShouldOverrideRender(const cl_entity_t* pEntity) {
@@ -88,15 +88,15 @@ void PlayerRender_EndModelOverride(void) {
   g_iModelOverridePlayer = -1;
 }
 
-int PlayerRender_GetVisualPerspective(int* pTeam) {
-  cl_entity_t* pLocal = gEnginefuncs.GetLocalPlayer();
+int PlayerRender_GetVisualPerspective(int* piTeam) {
+  cl_entity_t* pLocal = g_enginefuncs.GetLocalPlayer();
 
   int iObserverMode = pLocal->curstate.iuser1;
   if (iObserverMode == OBS_CHASE_LOCKED || iObserverMode == OBS_CHASE_FREE ||
       iObserverMode == OBS_IN_EYE || iObserverMode == OBS_MAP_CHASE) {
     int iObserverTarget = pLocal->curstate.iuser2;
     if (iObserverTarget > 0 && iObserverTarget <= MAX_PLAYERS) {
-      *pTeam = PlayerState_GetTeam(iObserverTarget);
+      *piTeam = PlayerState_GetTeam(iObserverTarget);
 
       return iObserverTarget;
     }
@@ -106,7 +106,7 @@ int PlayerRender_GetVisualPerspective(int* pTeam) {
     if (Scoreboard_IsPlayerDead(pLocal->index))
       return -1;
 
-    *pTeam = PlayerState_GetTeam(pLocal->index);
+    *piTeam = PlayerState_GetTeam(pLocal->index);
 
     return pLocal->index;
   }
@@ -115,30 +115,30 @@ int PlayerRender_GetVisualPerspective(int* pTeam) {
 }
 
 // NOLINTNEXTLINE(misc-unused-parameters)
-void PlayerRender_ApplyEntity(int type, cl_entity_t* ent, const char* modelname) {
-  if (ent->index > 0 && ent->index <= MAX_PLAYERS) {
-    if (!Server_IsFeatureEnabled(kFeaturePlayerTransparency))
+void PlayerRender_ApplyEntity(int iType, cl_entity_t* pEnt, const char* pszModelname) {
+  if (pEnt->index > 0 && pEnt->index <= MAX_PLAYERS) {
+    if (!Server_IsFeatureEnabled(FEATURE_PLAYER_TRANSPARENCY))
       return;
 
     int iPerspectiveTeam = 0;
     int iPerspectiveIndex = PlayerRender_GetVisualPerspective(&iPerspectiveTeam);
 
-    if (iPerspectiveIndex != -1 && ent->index != iPerspectiveIndex) {
-      short iTargetTeam = PlayerState_GetTeam(ent->index);
+    if (iPerspectiveIndex != -1 && pEnt->index != iPerspectiveIndex) {
+      short sTargetTeam = PlayerState_GetTeam(pEnt->index);
       if (iPerspectiveTeam != TEAM_SPECTATOR && iPerspectiveTeam != TEAM_UNASSIGNED &&
-          iTargetTeam != TEAM_SPECTATOR && iTargetTeam != TEAM_UNASSIGNED &&
-          iTargetTeam == iPerspectiveTeam) {
-        if (ent->curstate.rendermode != kRenderTransAlpha) {
-          ent->curstate.rendermode = kRenderTransAlpha;
-          ent->curstate.renderamt = 128;
+          sTargetTeam != TEAM_SPECTATOR && sTargetTeam != TEAM_UNASSIGNED &&
+          sTargetTeam == iPerspectiveTeam) {
+        if (pEnt->curstate.rendermode != kRenderTransAlpha) {
+          pEnt->curstate.rendermode = kRenderTransAlpha;
+          pEnt->curstate.renderamt = 128;
         }
       }
     }
-  } else if (modelname && strcmp(modelname, "models/pallet_with_bags.mdl") == 0) {
-    if (!Server_IsFeatureEnabled(kFeaturePalletTransparency))
+  } else if (pszModelname && strcmp(pszModelname, "models/pallet_with_bags.mdl") == 0) {
+    if (!Server_IsFeatureEnabled(FEATURE_PALLET_TRANSPARENCY))
       return;
 
-    ent->curstate.rendermode = kRenderTransAlpha;
-    ent->curstate.renderamt = 75;
+    pEnt->curstate.rendermode = kRenderTransAlpha;
+    pEnt->curstate.renderamt = 75;
   }
 }

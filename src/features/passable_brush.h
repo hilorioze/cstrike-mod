@@ -2,4 +2,4 @@
 
 #include "goldsrc/abi.h"
 
-void PassableBrush_ApplyEntity(cl_entity_t* ent);
+void PassableBrush_ApplyEntity(cl_entity_t* pEnt);

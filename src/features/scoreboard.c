@@ -15,253 +15,260 @@
 #include "loader.h"
 #include "steam/abi.h"
 
-typedef void (*scoreboard_update_player_info_t)(void* dialog);
-typedef void (*scoreboard_update_player_avatar_t)(void* dialog, int playerIndex, void* keyValues);
+// NOLINTBEGIN(readability-identifier-naming)
+typedef void (*scoreboard_update_player_info_t)(void* this);
+typedef void (*scoreboard_update_player_avatar_t)(void* this, int playerIndex, void* kv);
+// NOLINTEND(readability-identifier-naming)
 
-static uint8_t* gScoreboardAddSection;
-static uint8_t* gScoreboardConstructor;
-static uint8_t* gScoreboardUpdateTeamInfo;
-static uint8_t* gScoreboardUpdateColumnInAllSections;
-static scoreboard_update_player_info_t gScoreboardUpdateTeamInfoOriginal;
-static scoreboard_update_player_info_t gScoreboardUpdatePlayerInfo;
-static scoreboard_update_player_info_t gScoreboardUpdatePlayerInfoOriginal;
-static scoreboard_update_player_avatar_t gScoreboardUpdatePlayerAvatar;
-static scoreboard_update_player_avatar_t gScoreboardUpdatePlayerAvatarOriginal;
-static extra_player_info_t* gScoreboardPlayerExtraInfo;
-static ISteamFriends* (*gSteamFriends)(void);
-static uint64_t gScoreboardRequestedSteamIds[MAX_PLAYERS + 1];
+static uint8_t* g_pubScoreboardAddSection;
+static uint8_t* g_pubScoreboardConstructor;
+static uint8_t* g_pubScoreboardUpdateTeamInfo;
+static uint8_t* g_pubScoreboardUpdateColumnInAllSections;
+static scoreboard_update_player_info_t g_pfnScoreboardUpdateTeamInfoOriginal;
+static scoreboard_update_player_info_t g_pfnScoreboardUpdatePlayerInfo;
+static scoreboard_update_player_info_t g_pfnScoreboardUpdatePlayerInfoOriginal;
+static scoreboard_update_player_avatar_t g_pfnScoreboardUpdatePlayerAvatar;
+static scoreboard_update_player_avatar_t g_pfnScoreboardUpdatePlayerAvatarOriginal;
+static extra_player_info_t* g_pScoreboardPlayerExtraInfo;
+static ISteamFriends* (*g_pfnSteamFriends)(void);
+static uint64_t g_rgulScoreboardRequestedSteamIds[MAX_PLAYERS + 1];
 
 int Scoreboard_GetPlayerTeam(int index) {
-  return gScoreboardPlayerExtraInfo[index].teamnumber;
+  return g_pScoreboardPlayerExtraInfo[index].teamnumber;
 }
 
 int Scoreboard_IsPlayerDead(int index) {
-  return gScoreboardPlayerExtraInfo[index].dead;
+  return g_pScoreboardPlayerExtraInfo[index].dead;
 }
 
-static void ResolveScoreboardSymbols(void* clientModule) {
-  gScoreboardAddSection = RealDlsym(clientModule, "_ZN25CCSClientScoreBoardDialog10AddSectionEii");
-  gScoreboardConstructor =
-      RealDlsym(clientModule, "_ZN25CCSClientScoreBoardDialogC1EPN5vgui25PanelE");
-  gScoreboardUpdateTeamInfo =
-      RealDlsym(clientModule, "_ZN25CCSClientScoreBoardDialog14UpdateTeamInfoEv");
-  gScoreboardUpdateColumnInAllSections =
-      RealDlsym(clientModule, "_ZN25CCSClientScoreBoardDialog25UpdateColumnInAllSectionsEPKcPKwib");
-  gScoreboardUpdatePlayerInfo =
-      RealDlsym(clientModule, "_ZN25CCSClientScoreBoardDialog16UpdatePlayerInfoEv");
-  gScoreboardUpdatePlayerAvatar =
-      RealDlsym(clientModule, "_ZN25CCSClientScoreBoardDialog18UpdatePlayerAvatarEiP9KeyValues");
-  gScoreboardPlayerExtraInfo = RealDlsym(clientModule, "g_PlayerExtraInfo");
-  gSteamFriends = RealDlsym(clientModule, "SteamFriends");
+static void ResolveScoreboardSymbols(void* pClientModule) {
+  g_pubScoreboardAddSection =
+      RealDlsym(pClientModule, "_ZN25CCSClientScoreBoardDialog10AddSectionEii");
+  g_pubScoreboardConstructor =
+      RealDlsym(pClientModule, "_ZN25CCSClientScoreBoardDialogC1EPN5vgui25PanelE");
+  g_pubScoreboardUpdateTeamInfo =
+      RealDlsym(pClientModule, "_ZN25CCSClientScoreBoardDialog14UpdateTeamInfoEv");
+  g_pubScoreboardUpdateColumnInAllSections = RealDlsym(
+      pClientModule, "_ZN25CCSClientScoreBoardDialog25UpdateColumnInAllSectionsEPKcPKwib");
+  g_pfnScoreboardUpdatePlayerInfo =
+      RealDlsym(pClientModule, "_ZN25CCSClientScoreBoardDialog16UpdatePlayerInfoEv");
+  g_pfnScoreboardUpdatePlayerAvatar =
+      RealDlsym(pClientModule, "_ZN25CCSClientScoreBoardDialog18UpdatePlayerAvatarEiP9KeyValues");
+  g_pScoreboardPlayerExtraInfo = RealDlsym(pClientModule, "g_PlayerExtraInfo");
+  g_pfnSteamFriends = RealDlsym(pClientModule, "SteamFriends");
 
-  if (!gScoreboardAddSection || !gScoreboardConstructor || !gScoreboardUpdateTeamInfo ||
-      !gScoreboardUpdateColumnInAllSections || !gScoreboardUpdatePlayerInfo ||
-      !gScoreboardUpdatePlayerAvatar || !gScoreboardPlayerExtraInfo || !gSteamFriends)
+  if (!g_pubScoreboardAddSection || !g_pubScoreboardConstructor || !g_pubScoreboardUpdateTeamInfo ||
+      !g_pubScoreboardUpdateColumnInAllSections || !g_pfnScoreboardUpdatePlayerInfo ||
+      !g_pfnScoreboardUpdatePlayerAvatar || !g_pScoreboardPlayerExtraInfo || !g_pfnSteamFriends)
     __builtin_trap();
 }
 
 static void PatchScoreboardSpectatorSection(void) {
   Dl_info constructorInfo;
   const ElfW(Sym)* constructorSymbol = NULL;
-  if (!dladdr1(gScoreboardConstructor, &constructorInfo, (void**)&constructorSymbol,
+  if (!dladdr1(g_pubScoreboardConstructor, &constructorInfo, (void**)&constructorSymbol,
                RTLD_DL_SYMENT) ||
       !constructorSymbol)
     __builtin_trap();
 
   // include spectator team `3` in `m_iNumTeams` so `UpdateTeamInfo` renders its header
-  static const uint8_t scoreboardTeamCount[] = {
+  static const uint8_t rgubScoreboardTeamCount[] = {
       0xba, 0x02, 0x00, 0x00, 0x00, 0x89, 0x83, 0x4c, 0x04, 0x00,
       0x00, 0x31, 0xc0, 0x89, 0x93, 0x10, 0x01, 0x00, 0x00,
   };
-  uint8_t includeSpectatorTeamInTable[] = {0x03};
+  uint8_t rgubIncludeSpectatorTeamInTable[] = {0x03};
 
-  uint8_t* scoreboardTeamCountMatch =
-      CodePatch_FindPattern(gScoreboardConstructor, constructorSymbol->st_size, scoreboardTeamCount,
-                            sizeof(scoreboardTeamCount));
-  CodePatch_Apply(scoreboardTeamCountMatch + 1, includeSpectatorTeamInTable,
-                  sizeof(includeSpectatorTeamInTable));
+  uint8_t* pubScoreboardTeamCountMatch =
+      CodePatch_FindPattern(g_pubScoreboardConstructor, constructorSymbol->st_size,
+                            rgubScoreboardTeamCount, sizeof(rgubScoreboardTeamCount));
+  CodePatch_Apply(pubScoreboardTeamCountMatch + 1, rgubIncludeSpectatorTeamInTable,
+                  sizeof(rgubIncludeSpectatorTeamInTable));
 
   Dl_info addSectionInfo;
   const ElfW(Sym)* addSectionSymbol = NULL;
-  if (!dladdr1(gScoreboardAddSection, &addSectionInfo, (void**)&addSectionSymbol, RTLD_DL_SYMENT) ||
+  if (!dladdr1(g_pubScoreboardAddSection, &addSectionInfo, (void**)&addSectionSymbol,
+               RTLD_DL_SYMENT) ||
       !addSectionSymbol)
     __builtin_trap();
 
   // give the spectator section type `2` the team section's columns: retarget its `je` by rel32
   // `0x10b` to the type `1` layout
-  static const uint8_t spectatorLayoutBranch[] = {
+  static const uint8_t rgubSpectatorLayoutBranch[] = {
       0x83, 0x7c, 0x24, 0x54, 0x02, 0x0f, 0x84, 0x73, 0x04, 0x00, 0x00,
   };
-  uint8_t fullLayoutBranchDisplacement[] = {0x0b, 0x01, 0x00, 0x00};
+  uint8_t rgubFullLayoutBranchDisplacement[] = {0x0b, 0x01, 0x00, 0x00};
 
   // the type `1` layout picks section `(team == 2) * 2` for teams other than `1`: store the team
   // itself so spectators get section `3`, and fill the shorter replacement with `nop`s
-  static const uint8_t spectatorSectionNumber[] = {
+  static const uint8_t rgubSpectatorSectionNumber[] = {
       0x31, 0xd2, 0x83, 0xfe, 0x02, 0x0f, 0x94, 0xc2, 0x01, 0xd2, 0x89, 0x54, 0x24, 0x28,
   };
-  uint8_t preserveSectionNumber[] = {
+  uint8_t rgubPreserveSectionNumber[] = {
       0x89, 0x74, 0x24, 0x28, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
   };
 
-  uint8_t* spectatorLayoutBranchMatch =
-      CodePatch_FindPattern(gScoreboardAddSection, addSectionSymbol->st_size, spectatorLayoutBranch,
-                            sizeof(spectatorLayoutBranch));
-  uint8_t* spectatorSectionNumberMatch =
-      CodePatch_FindPattern(gScoreboardAddSection, addSectionSymbol->st_size,
-                            spectatorSectionNumber, sizeof(spectatorSectionNumber));
+  uint8_t* pubSpectatorLayoutBranchMatch =
+      CodePatch_FindPattern(g_pubScoreboardAddSection, addSectionSymbol->st_size,
+                            rgubSpectatorLayoutBranch, sizeof(rgubSpectatorLayoutBranch));
+  uint8_t* pubSpectatorSectionNumberMatch =
+      CodePatch_FindPattern(g_pubScoreboardAddSection, addSectionSymbol->st_size,
+                            rgubSpectatorSectionNumber, sizeof(rgubSpectatorSectionNumber));
 
-  uint8_t* spectatorLayoutBranchDisplacement = spectatorLayoutBranchMatch +
-                                               sizeof(spectatorLayoutBranch) -
-                                               sizeof(fullLayoutBranchDisplacement);
-  CodePatch_Apply(spectatorLayoutBranchDisplacement, fullLayoutBranchDisplacement,
-                  sizeof(fullLayoutBranchDisplacement));
-  CodePatch_Apply(spectatorSectionNumberMatch, preserveSectionNumber,
-                  sizeof(preserveSectionNumber));
+  uint8_t* pubSpectatorLayoutBranchDisplacement = pubSpectatorLayoutBranchMatch +
+                                                  sizeof(rgubSpectatorLayoutBranch) -
+                                                  sizeof(rgubFullLayoutBranchDisplacement);
+  CodePatch_Apply(pubSpectatorLayoutBranchDisplacement, rgubFullLayoutBranchDisplacement,
+                  sizeof(rgubFullLayoutBranchDisplacement));
+  CodePatch_Apply(pubSpectatorSectionNumberMatch, rgubPreserveSectionNumber,
+                  sizeof(rgubPreserveSectionNumber));
 
   Dl_info updateColumnInfo;
   const ElfW(Sym)* updateColumnSymbol = NULL;
-  if (!dladdr1(gScoreboardUpdateColumnInAllSections, &updateColumnInfo, (void**)&updateColumnSymbol,
-               RTLD_DL_SYMENT) ||
+  if (!dladdr1(g_pubScoreboardUpdateColumnInAllSections, &updateColumnInfo,
+               (void**)&updateColumnSymbol, RTLD_DL_SYMENT) ||
       !updateColumnSymbol)
     __builtin_trap();
 
   // make section `3` receive the same column widths as sections `0`, `1`, and `2`
-  static const uint8_t spectatorColumnUpdateBranch[] = {
+  static const uint8_t rgubSpectatorColumnUpdateBranch[] = {
       0x84,
       0xdb,
       0x75,
       0x19,
   };
-  uint8_t updateSpectatorSection[] = {0xeb};
+  uint8_t rgubUpdateSpectatorSection[] = {0xeb};
 
-  uint8_t* spectatorColumnUpdateMatch =
-      CodePatch_FindPattern(gScoreboardUpdateColumnInAllSections, updateColumnSymbol->st_size,
-                            spectatorColumnUpdateBranch, sizeof(spectatorColumnUpdateBranch));
-  CodePatch_Apply(spectatorColumnUpdateMatch + 2, updateSpectatorSection,
-                  sizeof(updateSpectatorSection));
+  uint8_t* pubSpectatorColumnUpdateMatch = CodePatch_FindPattern(
+      g_pubScoreboardUpdateColumnInAllSections, updateColumnSymbol->st_size,
+      rgubSpectatorColumnUpdateBranch, sizeof(rgubSpectatorColumnUpdateBranch));
+  CodePatch_Apply(pubSpectatorColumnUpdateMatch + 2, rgubUpdateSpectatorSection,
+                  sizeof(rgubUpdateSpectatorSection));
 
   Dl_info updateTeamInfo;
   const ElfW(Sym)* updateTeamInfoSymbol = NULL;
-  if (!dladdr1(gScoreboardUpdateTeamInfo, &updateTeamInfo, (void**)&updateTeamInfoSymbol,
+  if (!dladdr1(g_pubScoreboardUpdateTeamInfo, &updateTeamInfo, (void**)&updateTeamInfoSymbol,
                RTLD_DL_SYMENT) ||
       !updateTeamInfoSymbol)
     __builtin_trap();
 
   // include spectator team `3` in the original team-count loop
-  static const uint8_t spectatorTeamCountLimit[] = {
+  static const uint8_t rgubSpectatorTeamCountLimit[] = {
       0x8d, 0x4a, 0xff, 0x83, 0xf9, 0x01, 0x77, 0xad,
   };
-  uint8_t includeSpectatorTeam[] = {0x02};
+  uint8_t rgubIncludeSpectatorTeam[] = {0x02};
 
-  uint8_t* spectatorTeamCountLimitMatch =
-      CodePatch_FindPattern(gScoreboardUpdateTeamInfo, updateTeamInfoSymbol->st_size,
-                            spectatorTeamCountLimit, sizeof(spectatorTeamCountLimit));
-  CodePatch_Apply(spectatorTeamCountLimitMatch + 5, includeSpectatorTeam,
-                  sizeof(includeSpectatorTeam));
+  uint8_t* pubSpectatorTeamCountLimitMatch =
+      CodePatch_FindPattern(g_pubScoreboardUpdateTeamInfo, updateTeamInfoSymbol->st_size,
+                            rgubSpectatorTeamCountLimit, sizeof(rgubSpectatorTeamCountLimit));
+  CodePatch_Apply(pubSpectatorTeamCountLimitMatch + 5, rgubIncludeSpectatorTeam,
+                  sizeof(rgubIncludeSpectatorTeam));
 }
 
-static int IsSpectatorScoreboardPlayer(int playerIndex) {
-  int iTeam = PlayerState_GetTeam(playerIndex);
+static int IsSpectatorScoreboardPlayer(int iPlayerIndex) {
+  int iTeam = PlayerState_GetTeam(iPlayerIndex);
 
   if (iTeam == TEAM_SPECTATOR)
     return 1;
 
   if (iTeam != TEAM_UNASSIGNED ||
-      gScoreboardPlayerExtraInfo[playerIndex].teamnumber != TEAM_UNASSIGNED)
+      g_pScoreboardPlayerExtraInfo[iPlayerIndex].teamnumber != TEAM_UNASSIGNED)
     return 0;
 
   hud_player_info_t info = {0};
-  gEnginefuncs.pfnGetPlayerInfo(playerIndex, &info);
+  g_enginefuncs.pfnGetPlayerInfo(iPlayerIndex, &info);
 
   return info.name != NULL;
 }
 
-static void UpdateTeamInfo(void* dialog) {
-  short spectatorTeams[MAX_PLAYERS + 1];
-  unsigned char spectatorRows[MAX_PLAYERS + 1];
+// NOLINTNEXTLINE(readability-identifier-naming)
+static void UpdateTeamInfo(void* this) {
+  short rgsSpectatorTeams[MAX_PLAYERS + 1];
+  unsigned char rgubSpectatorRows[MAX_PLAYERS + 1];
 
-  for (int playerIndex = 1; playerIndex <= MAX_PLAYERS; playerIndex++) {
-    spectatorRows[playerIndex] = IsSpectatorScoreboardPlayer(playerIndex);
-    if (!spectatorRows[playerIndex])
+  for (int iPlayerIndex = 1; iPlayerIndex <= MAX_PLAYERS; iPlayerIndex++) {
+    rgubSpectatorRows[iPlayerIndex] = IsSpectatorScoreboardPlayer(iPlayerIndex);
+    if (!rgubSpectatorRows[iPlayerIndex])
       continue;
 
-    spectatorTeams[playerIndex] = gScoreboardPlayerExtraInfo[playerIndex].teamnumber;
-    gScoreboardPlayerExtraInfo[playerIndex].teamnumber = TEAM_SPECTATOR;
+    rgsSpectatorTeams[iPlayerIndex] = g_pScoreboardPlayerExtraInfo[iPlayerIndex].teamnumber;
+    g_pScoreboardPlayerExtraInfo[iPlayerIndex].teamnumber = TEAM_SPECTATOR;
   }
 
-  gScoreboardUpdateTeamInfoOriginal(dialog);
+  g_pfnScoreboardUpdateTeamInfoOriginal(this);
 
-  for (int playerIndex = 1; playerIndex <= MAX_PLAYERS; playerIndex++) {
-    if (spectatorRows[playerIndex])
-      gScoreboardPlayerExtraInfo[playerIndex].teamnumber = spectatorTeams[playerIndex];
+  for (int iPlayerIndex = 1; iPlayerIndex <= MAX_PLAYERS; iPlayerIndex++) {
+    if (rgubSpectatorRows[iPlayerIndex])
+      g_pScoreboardPlayerExtraInfo[iPlayerIndex].teamnumber = rgsSpectatorTeams[iPlayerIndex];
   }
 }
 
-static void UpdatePlayerInfo(void* dialog) {
-  short spectatorTeams[MAX_PLAYERS + 1];
-  unsigned char spectatorDead[MAX_PLAYERS + 1];
-  unsigned char spectatorRows[MAX_PLAYERS + 1];
+// NOLINTNEXTLINE(readability-identifier-naming)
+static void UpdatePlayerInfo(void* this) {
+  short rgsSpectatorTeams[MAX_PLAYERS + 1];
+  unsigned char rgubSpectatorDead[MAX_PLAYERS + 1];
+  unsigned char rgubSpectatorRows[MAX_PLAYERS + 1];
 
-  for (int playerIndex = 1; playerIndex <= MAX_PLAYERS; playerIndex++) {
-    spectatorRows[playerIndex] = IsSpectatorScoreboardPlayer(playerIndex);
-    if (!spectatorRows[playerIndex])
+  for (int iPlayerIndex = 1; iPlayerIndex <= MAX_PLAYERS; iPlayerIndex++) {
+    rgubSpectatorRows[iPlayerIndex] = IsSpectatorScoreboardPlayer(iPlayerIndex);
+    if (!rgubSpectatorRows[iPlayerIndex])
       continue;
 
-    spectatorTeams[playerIndex] = gScoreboardPlayerExtraInfo[playerIndex].teamnumber;
-    spectatorDead[playerIndex] = gScoreboardPlayerExtraInfo[playerIndex].dead;
-    gScoreboardPlayerExtraInfo[playerIndex].teamnumber = TEAM_SPECTATOR;
-    gScoreboardPlayerExtraInfo[playerIndex].dead = 0;
+    rgsSpectatorTeams[iPlayerIndex] = g_pScoreboardPlayerExtraInfo[iPlayerIndex].teamnumber;
+    rgubSpectatorDead[iPlayerIndex] = g_pScoreboardPlayerExtraInfo[iPlayerIndex].dead;
+    g_pScoreboardPlayerExtraInfo[iPlayerIndex].teamnumber = TEAM_SPECTATOR;
+    g_pScoreboardPlayerExtraInfo[iPlayerIndex].dead = 0;
   }
 
-  gScoreboardUpdatePlayerInfoOriginal(dialog);
+  g_pfnScoreboardUpdatePlayerInfoOriginal(this);
 
-  for (int playerIndex = 1; playerIndex <= MAX_PLAYERS; playerIndex++) {
-    if (spectatorRows[playerIndex]) {
-      gScoreboardPlayerExtraInfo[playerIndex].teamnumber = spectatorTeams[playerIndex];
-      gScoreboardPlayerExtraInfo[playerIndex].dead = spectatorDead[playerIndex];
+  for (int iPlayerIndex = 1; iPlayerIndex <= MAX_PLAYERS; iPlayerIndex++) {
+    if (rgubSpectatorRows[iPlayerIndex]) {
+      g_pScoreboardPlayerExtraInfo[iPlayerIndex].teamnumber = rgsSpectatorTeams[iPlayerIndex];
+      g_pScoreboardPlayerExtraInfo[iPlayerIndex].dead = rgubSpectatorDead[iPlayerIndex];
     }
   }
 }
 
-static void UpdatePlayerAvatar(void* dialog, int playerIndex, void* keyValues) {
+// NOLINTNEXTLINE(readability-identifier-naming)
+static void UpdatePlayerAvatar(void* this, int playerIndex, void* kv) {
   hud_player_info_t info = {0};
-  gEnginefuncs.pfnGetPlayerInfo(playerIndex, &info);
+  g_enginefuncs.pfnGetPlayerInfo(playerIndex, &info);
 
   // the scoreboard only shows avatars steam already has, and steam loads them for players outside
   // the friends list only while it knows the game server, which emulator `cl_auth` modes and
-  // `kFeatureHideServer` don't report: request the persona with the avatar once per player, the
+  // `FEATURE_HIDE_SERVER` don't report: request the persona with the avatar once per player, the
   // scoreboard picks it up on a later update
-  if (info.m_nSteamID && info.m_nSteamID != gScoreboardRequestedSteamIds[playerIndex]) {
-    ISteamFriends* friends = gSteamFriends();
+  if (info.m_nSteamID && info.m_nSteamID != g_rgulScoreboardRequestedSteamIds[playerIndex]) {
+    ISteamFriends* pFriends = g_pfnSteamFriends();
     CSteamID steamId = {.m_steamid.m_unAll64Bits = info.m_nSteamID};
-    friends->vtable->RequestUserInformation(friends, steamId, false);
+    pFriends->vtable->RequestUserInformation(pFriends, steamId, false);
 
-    gScoreboardRequestedSteamIds[playerIndex] = info.m_nSteamID;
+    g_rgulScoreboardRequestedSteamIds[playerIndex] = info.m_nSteamID;
   }
 
-  gScoreboardUpdatePlayerAvatarOriginal(dialog, playerIndex, keyValues);
+  g_pfnScoreboardUpdatePlayerAvatarOriginal(this, playerIndex, kv);
 }
 
 static void HookScoreboardSpectatorInfo(void) {
-  if (DobbyHook(gScoreboardUpdatePlayerInfo, UpdatePlayerInfo,
-                (void**)&gScoreboardUpdatePlayerInfoOriginal) != 0)
+  if (DobbyHook(g_pfnScoreboardUpdatePlayerInfo, UpdatePlayerInfo,
+                (void**)&g_pfnScoreboardUpdatePlayerInfoOriginal) != 0)
     __builtin_trap();
 }
 
 static void HookScoreboardTeamInfo(void) {
-  if (DobbyHook(gScoreboardUpdateTeamInfo, UpdateTeamInfo,
-                (void**)&gScoreboardUpdateTeamInfoOriginal) != 0)
+  if (DobbyHook(g_pubScoreboardUpdateTeamInfo, UpdateTeamInfo,
+                (void**)&g_pfnScoreboardUpdateTeamInfoOriginal) != 0)
     __builtin_trap();
 }
 
 static void HookScoreboardPlayerAvatar(void) {
-  if (DobbyHook(gScoreboardUpdatePlayerAvatar, UpdatePlayerAvatar,
-                (void**)&gScoreboardUpdatePlayerAvatarOriginal) != 0)
+  if (DobbyHook(g_pfnScoreboardUpdatePlayerAvatar, UpdatePlayerAvatar,
+                (void**)&g_pfnScoreboardUpdatePlayerAvatarOriginal) != 0)
     __builtin_trap();
 }
 
-void Scoreboard_Initialize(void* clientModule) {
-  ResolveScoreboardSymbols(clientModule);
+void Scoreboard_Initialize(void* pClientModule) {
+  ResolveScoreboardSymbols(pClientModule);
 
   HookScoreboardTeamInfo();
   HookScoreboardSpectatorInfo();

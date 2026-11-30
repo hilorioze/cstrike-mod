@@ -6,6 +6,16 @@
 
 #define MAXSTUDIOBONES 128
 
+// the length of `gltextures`
+#define MAX_GLTEXTURES 4800
+
+#define STUDIO_INTERFACE_VERSION 1
+
+enum {
+  STUDIO_RENDER = 1U << 0U,
+  STUDIO_EVENTS = 1U << 1U,
+};
+
 enum {
   kRenderNormal = 0,
   kRenderTransTexture = 2,
@@ -229,6 +239,33 @@ struct mleaf_s {
   int nummarksurfaces;
   int key;
   byte ambient_sound_level[4];
+};
+
+struct rect_s {
+  int left;
+  int right;
+  int top;
+  int bottom;
+};
+
+struct client_textmessage_s {
+  int effect;
+  byte r1;
+  byte g1;
+  byte b1;
+  byte a1;
+  byte r2;
+  byte g2;
+  byte b2;
+  byte a2;
+  float x;
+  float y;
+  float fadein;
+  float fadeout;
+  float holdtime;
+  float fxtime;
+  const char* pName;
+  const char* pMessage;
 };
 
 struct SCREENINFO_s {

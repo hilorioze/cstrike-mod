@@ -19,121 +19,126 @@
 #include "loader.h"
 
 enum {
-  kDirectoryBuckets = 1024,
-  kLegacyStatVersion = 3,
-  kWatchedEvents =
+  DIRECTORY_BUCKETS = 1024,
+  LEGACY_STAT_VERSION = 3,
+  WATCHED_EVENTS =
       IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF,
 };
 
 typedef struct directory_s {
   struct directory_s* next;
-  char* path;
-  char** names;
-  int count;
+  char* pszPath;
+  char** ppszNames;
+  int iCount;
 } directory_t;
 
 // the engine's `struct stat` is the 32-bit layout of the legacy `__xstat`, the same one
 // `filesystem_stdio.so` calls
-int LegacyStat(int version, const char* path, struct stat* status);
+int LegacyStat(int iVersion, const char* pszPath, struct stat* status);
 __asm__(".symver LegacyStat,__xstat@GLIBC_2.0");
 
-static FILE* (*real_FS_fopen)(void* filesystem, const char* path, const char* mode, bool fromCache);
+// NOLINTBEGIN(readability-identifier-naming)
+static FILE* (*g_pfnFS_fopenOriginal)(void* this, const char* filename, const char* options,
+                                      bool fromCache);
+// NOLINTEND(readability-identifier-naming)
 
 // the CD audio thread of `hw.so` looks up mp3 tracks through the filesystem too
-static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
-static char gSteamPath[PATH_MAX + 1];
-static size_t gSteamPathLength;
-static char gGamePath[PATH_MAX + 1];
-static size_t gGamePathLength;
-static int gNotify;
-static directory_t* gDirectories[kDirectoryBuckets];
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static char g_szSteamPath[PATH_MAX + 1];
+static size_t g_nSteamPathLength;
+static char g_szGamePath[PATH_MAX + 1];
+static size_t g_nGamePathLength;
+static int g_iNotify;
+static directory_t* g_rgpDirectories[DIRECTORY_BUCKETS];
 
-static uint32_t HashPath(const char* path) {
-  uint32_t hash = 2166136261U;
-  for (; *path; path++)
-    hash = (hash ^ (uint8_t)*path) * 16777619U;
+static uint32_t HashPath(const char* pszPath) {
+  uint32_t unHash = 2166136261U;
+  for (; *pszPath; pszPath++)
+    unHash = (unHash ^ (uint8_t)*pszPath) * 16777619U;
 
-  return hash % kDirectoryBuckets;
+  return unHash % DIRECTORY_BUCKETS;
 }
 
 static void ForgetDirectories(void) {
-  for (int i = 0; i < kDirectoryBuckets; i++) {
-    while (gDirectories[i]) {
-      directory_t* directory = gDirectories[i];
-      gDirectories[i] = directory->next;
+  for (int i = 0; i < DIRECTORY_BUCKETS; i++) {
+    while (g_rgpDirectories[i]) {
+      directory_t* pDirectory = g_rgpDirectories[i];
+      g_rgpDirectories[i] = pDirectory->next;
 
-      for (int name = 0; name < directory->count; name++)
-        free(directory->names[name]);
-      free(directory->names);
-      free(directory->path);
-      free(directory);
+      for (int iName = 0; iName < pDirectory->iCount; iName++)
+        free(pDirectory->ppszNames[iName]);
+      free(pDirectory->ppszNames);
+      free(pDirectory->pszPath);
+      free(pDirectory);
     }
   }
 }
 
 static void ForgetChangedDirectories(void) {
-  char events[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
-  if (read(gNotify, events, sizeof(events)) <= 0)
+  char szEvents[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
+  if (read(g_iNotify, szEvents, sizeof(szEvents)) <= 0)
     return;
 
   // drop every listing, not just the changed one: a renamed or replaced directory also stales the
   // listings cached under its old path
   ForgetDirectories();
-  close(gNotify);
-  gNotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+  close(g_iNotify);
+  g_iNotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
 }
 
-static directory_t* ListDirectory(const char* path) {
-  directory_t* directory = calloc(1, sizeof(*directory));
-  directory->path = strdup(path);
+static directory_t* ListDirectory(const char* pszPath) {
+  directory_t* pDirectory = calloc(1, sizeof(*pDirectory));
+  pDirectory->pszPath = strdup(pszPath);
 
-  const char* directoryPath = *path ? path : ".";
-  int capacity = 0;
+  const char* pszDirectoryPath = *pszPath ? pszPath : ".";
+  int iCapacity = 0;
 
   // watch before reading so a change during `readdir` still drops the listing
-  inotify_add_watch(gNotify, directoryPath, kWatchedEvents);
+  inotify_add_watch(g_iNotify, pszDirectoryPath, WATCHED_EVENTS);
 
   // components that turn out to be files are listed as empty directories
-  DIR* dir = opendir(directoryPath);
-  if (dir) {
-    for (struct dirent* entry = readdir(dir); entry; entry = readdir(dir)) {
-      if (directory->count == capacity) {
-        capacity = capacity ? capacity * 2 : 16;
-        directory->names = realloc(directory->names, capacity * sizeof(*directory->names));
+  DIR* pDir = opendir(pszDirectoryPath);
+  if (pDir) {
+    for (struct dirent* entry = readdir(pDir); entry; entry = readdir(pDir)) {
+      if (pDirectory->iCount == iCapacity) {
+        iCapacity = iCapacity ? iCapacity * 2 : 16;
+        pDirectory->ppszNames =
+            realloc(pDirectory->ppszNames, iCapacity * sizeof(*pDirectory->ppszNames));
       }
 
-      directory->names[directory->count++] = strdup(entry->d_name);
+      pDirectory->ppszNames[pDirectory->iCount++] = strdup(entry->d_name);
     }
 
-    closedir(dir);
+    closedir(pDir);
   }
 
-  return directory;
+  return pDirectory;
 }
 
-static directory_t* GetDirectory(char* path, size_t length) {
-  char next = path[length];
-  path[length] = '\0';
+static directory_t* GetDirectory(char* pszPath, size_t nLength) {
+  char cNext = pszPath[nLength];
+  pszPath[nLength] = '\0';
 
-  uint32_t bucket = HashPath(path);
-  directory_t* directory = gDirectories[bucket];
-  while (directory && strcmp(directory->path, path) != 0)
-    directory = directory->next;
+  uint32_t unBucket = HashPath(pszPath);
+  directory_t* pDirectory = g_rgpDirectories[unBucket];
+  while (pDirectory && strcmp(pDirectory->pszPath, pszPath) != 0)
+    pDirectory = pDirectory->next;
 
-  if (!directory) {
-    directory = ListDirectory(path);
-    directory->next = gDirectories[bucket];
-    gDirectories[bucket] = directory;
+  if (!pDirectory) {
+    pDirectory = ListDirectory(pszPath);
+    pDirectory->next = g_rgpDirectories[unBucket];
+    g_rgpDirectories[unBucket] = pDirectory;
   }
 
-  path[length] = next;
+  pszPath[nLength] = cNext;
 
-  return directory;
+  return pDirectory;
 }
 
-static bool HasName(const directory_t* directory, const char* name, size_t length) {
-  for (int i = 0; i < directory->count; i++) {
-    if (strlen(directory->names[i]) == length && memcmp(directory->names[i], name, length) == 0)
+static bool HasName(const directory_t* pDirectory, const char* pszName, size_t nLength) {
+  for (int i = 0; i < pDirectory->iCount; i++) {
+    if (strlen(pDirectory->ppszNames[i]) == nLength &&
+        memcmp(pDirectory->ppszNames[i], pszName, nLength) == 0)
       return true;
   }
 
@@ -143,27 +148,27 @@ static bool HasName(const directory_t* directory, const char* name, size_t lengt
 // the engine's `Descend` over cached listings: keep the current spelling of a component if it
 // exists, otherwise try its other spellings in `readdir` order and backtrack when the rest of the
 // path doesn't resolve under one
-static bool ResolveComponent(char* path, size_t begin) {
-  if (!path[begin])
+static bool ResolveComponent(char* pszPath, size_t nBegin) {
+  if (!pszPath[nBegin])
     return true;
 
-  size_t end = begin + strcspn(path + begin, "/");
-  size_t length = end - begin;
-  bool last = !path[end];
-  directory_t* directory = GetDirectory(path, begin);
+  size_t nEnd = nBegin + strcspn(pszPath + nBegin, "/");
+  size_t nLength = nEnd - nBegin;
+  bool bLast = !pszPath[nEnd];
+  directory_t* pDirectory = GetDirectory(pszPath, nBegin);
 
-  if ((length == 0 || HasName(directory, path + begin, length)) &&
-      (last || ResolveComponent(path, end + 1)))
+  if ((nLength == 0 || HasName(pDirectory, pszPath + nBegin, nLength)) &&
+      (bLast || ResolveComponent(pszPath, nEnd + 1)))
     return true;
 
-  for (int i = 0; i < directory->count; i++) {
-    const char* name = directory->names[i];
-    if (strlen(name) != length || strncasecmp(name, path + begin, length) != 0 ||
-        memcmp(name, path + begin, length) == 0)
+  for (int i = 0; i < pDirectory->iCount; i++) {
+    const char* pszName = pDirectory->ppszNames[i];
+    if (strlen(pszName) != nLength || strncasecmp(pszName, pszPath + nBegin, nLength) != 0 ||
+        memcmp(pszName, pszPath + nBegin, nLength) == 0)
       continue;
 
-    memcpy(path + begin, name, length);
-    if (last || ResolveComponent(path, end + 1))
+    memcpy(pszPath + nBegin, pszName, nLength);
+    if (bLast || ResolveComponent(pszPath, nEnd + 1))
       return true;
   }
 
@@ -173,89 +178,94 @@ static bool ResolveComponent(char* path, size_t begin) {
 // the engine's `pathmatch`: keep the spelling of the steam path, lowercase the rest, then find the
 // existing spelling of every component; the game directory keeps its spelling too, since the
 // sandbox hides the listings above it from a game outside the steam path
-static bool ResolveCase(const char* path, char* resolved) {
-  pthread_mutex_lock(&gLock);
+static bool ResolveCase(const char* pszPath, char* pszResolved) {
+  pthread_mutex_lock(&g_lock);
 
-  if (!gSteamPathLength) {
-    char steamLink[PATH_MAX];
+  if (!g_nSteamPathLength) {
+    char szSteamLink[PATH_MAX];
     // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling)
-    (void)snprintf(steamLink, sizeof(steamLink), "%s/.steam/steam", getenv("HOME"));
-    char* steamPath = realpath(steamLink, NULL);
-    gSteamPathLength = snprintf(gSteamPath, sizeof(gSteamPath), "%s/", steamPath);
-    free(steamPath);
+    (void)snprintf(szSteamLink, sizeof(szSteamLink), "%s/.steam/steam", getenv("HOME"));
+    char* pszSteamPath = realpath(szSteamLink, NULL);
+    g_nSteamPathLength = snprintf(g_szSteamPath, sizeof(g_szSteamPath), "%s/", pszSteamPath);
+    free(pszSteamPath);
 
-    char* executable = realpath("/proc/self/exe", NULL);
-    gGamePathLength = snprintf(gGamePath, sizeof(gGamePath), "%s/", dirname(executable));
-    free(executable);
+    char* pszExecutable = realpath("/proc/self/exe", NULL);
+    g_nGamePathLength = snprintf(g_szGamePath, sizeof(g_szGamePath), "%s/", dirname(pszExecutable));
+    free(pszExecutable);
 
-    gNotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    g_iNotify = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
   }
 
   ForgetChangedDirectories();
 
-  strcpy(resolved, path);
+  strcpy(pszResolved, pszPath);
 
-  size_t begin = resolved[0] == '/';
-  if (strncasecmp(resolved, gGamePath, gGamePathLength) == 0) {
-    memcpy(resolved, gGamePath, gGamePathLength);
-    begin = gGamePathLength;
-  } else if (strncasecmp(resolved, gSteamPath, gSteamPathLength) == 0) {
-    memcpy(resolved, gSteamPath, gSteamPathLength);
-    begin = gSteamPathLength;
+  size_t nBegin = pszResolved[0] == '/';
+  if (strncasecmp(pszResolved, g_szGamePath, g_nGamePathLength) == 0) {
+    memcpy(pszResolved, g_szGamePath, g_nGamePathLength);
+    nBegin = g_nGamePathLength;
+  } else if (strncasecmp(pszResolved, g_szSteamPath, g_nSteamPathLength) == 0) {
+    memcpy(pszResolved, g_szSteamPath, g_nSteamPathLength);
+    nBegin = g_nSteamPathLength;
   }
 
-  for (char* c = resolved + begin; *c; c++)
+  for (char* c = pszResolved + nBegin; *c; c++)
     *c = tolower(*c);
 
-  bool found = ResolveComponent(resolved, begin);
+  bool bFound = ResolveComponent(pszResolved, nBegin);
 
-  pthread_mutex_unlock(&gLock);
+  pthread_mutex_unlock(&g_lock);
 
-  return found;
+  return bFound;
 }
 
 // `filesystem_stdio.so` resolves the case of every missing path by scanning each directory on it
 // with `opendir`, twice per miss, and the engine probes many missing paths while connecting
+// NOLINTBEGIN(readability-identifier-naming)
 __attribute__((visibility("default"))) FILE* FS_fopen(
-    void* filesystem, const char* path, const char* mode,
+    void* this, const char* filename, const char* options,
     bool fromCache) __asm__("_ZN17CFileSystem_Stdio8FS_fopenEPKcS1_b");
+// NOLINTEND(readability-identifier-naming)
 
-FILE* FS_fopen(void* filesystem, const char* path, const char* mode, bool fromCache) {
+// NOLINTNEXTLINE(readability-identifier-naming)
+FILE* FS_fopen(void* this, const char* filename, const char* options, bool fromCache) {
   // writes keep the engine's own choice of the parent directory and the new file's spelling
-  if (strpbrk(mode, "wa+")) {
-    if (!real_FS_fopen) {
+  if (strpbrk(options, "wa+")) {
+    if (!g_pfnFS_fopenOriginal) {
       Dl_info info;
-      dladdr(*(void**)filesystem, &info);
-      void* library = dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD);
-      real_FS_fopen = RealDlsym(library, "_ZN17CFileSystem_Stdio8FS_fopenEPKcS1_b");
+      dladdr(*(void**)this, &info);
+      void* pLibrary = dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD);
+      g_pfnFS_fopenOriginal = RealDlsym(pLibrary, "_ZN17CFileSystem_Stdio8FS_fopenEPKcS1_b");
     }
 
-    return real_FS_fopen(filesystem, path, mode, fromCache);
+    return g_pfnFS_fopenOriginal(this, filename, options, fromCache);
   }
 
-  FILE* file = fopen(path, mode);
-  if (file)
-    return file;
+  FILE* pFile = fopen(filename, options);
+  if (pFile)
+    return pFile;
 
-  char resolved[strlen(path) + 1];
-  if (!ResolveCase(path, resolved))
+  char szResolved[strlen(filename) + 1];
+  if (!ResolveCase(filename, szResolved))
     return NULL;
 
-  return fopen(resolved, mode);
+  return fopen(szResolved, options);
 }
 
+// NOLINTBEGIN(readability-identifier-naming)
 __attribute__((visibility("default"))) int FS_stat(
-    void* filesystem, const char* path,
+    void* this, const char* path,
     struct stat* status) __asm__("_ZN17CFileSystem_Stdio7FS_statEPKcP4stat");
+// NOLINTEND(readability-identifier-naming)
 
-// NOLINTNEXTLINE(misc-unused-parameters)
-int FS_stat(void* filesystem, const char* path, struct stat* status) {
-  if (LegacyStat(kLegacyStatVersion, path, status) == 0)
+// NOLINTNEXTLINE(misc-unused-parameters,readability-identifier-naming)
+int FS_stat(void* this, const char* path, struct stat* status) {
+  if (LegacyStat(LEGACY_STAT_VERSION, path, status) == 0)
     return 0;
 
-  char resolved[strlen(path) + 1];
-  if (!ResolveCase(path, resolved))
+  char szResolved[strlen(path) + 1];
+  if (!ResolveCase(path, szResolved))
     return -1;
 
-  return LegacyStat(kLegacyStatVersion, resolved, status);
+  return LegacyStat(LEGACY_STAT_VERSION, szResolved, status);
 }

@@ -7,50 +7,51 @@
 #include "vgui2/abi.h"
 
 enum {
-  kKeyCount = 256,
+  KEY_COUNT = 256,
 };
 
-static void (*real_Key_Event)(int key, qboolean down);
-static void (*real_Key_ClearStates)(void);
-static void (*real_ClientDLL_ClearStates)(void);
+// NOLINTNEXTLINE(readability-identifier-naming)
+static void (*g_pfnKey_EventOriginal)(int key, qboolean down);
+static void (*g_pfnKey_ClearStatesOriginal)(void);
+static void (*g_pfnClientDLL_ClearStatesOriginal)(void);
 
-static void* gVGuiPaint;
-static qboolean* gKeyDown;
-static IInputInternal** gInputInternal;
+static void* g_pVGuiPaint;
+static qboolean* g_pKeyDown;
+static IInputInternal** g_ppInputInternal;
 
-static void ResolveEngine(void* caller) {
+static void ResolveEngine(void* pCaller) {
   Dl_info info;
-  dladdr(caller, &info);
-  void* engine = dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD);
+  dladdr(pCaller, &info);
+  void* pEngine = dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD);
 
-  real_Key_Event = RealDlsym(engine, "Key_Event");
-  real_Key_ClearStates = RealDlsym(engine, "Key_ClearStates");
-  real_ClientDLL_ClearStates = RealDlsym(engine, "ClientDLL_ClearStates");
-  gVGuiPaint = RealDlsym(engine, "VGuiWrap2_Paint");
-  gKeyDown = RealDlsym(engine, "keydown");
-  gInputInternal = RealDlsym(engine, "g_InputInternal");
+  g_pfnKey_EventOriginal = RealDlsym(pEngine, "Key_Event");
+  g_pfnKey_ClearStatesOriginal = RealDlsym(pEngine, "Key_ClearStates");
+  g_pfnClientDLL_ClearStatesOriginal = RealDlsym(pEngine, "ClientDLL_ClearStates");
+  g_pVGuiPaint = RealDlsym(pEngine, "VGuiWrap2_Paint");
+  g_pKeyDown = RealDlsym(pEngine, "keydown");
+  g_ppInputInternal = RealDlsym(pEngine, "g_InputInternal");
 }
 
 // the original releases all 256 keys, and a release runs the `-` command of a `+` bind even for a
 // key that isn't held, printing `Unknown command` for every script bind
 static void ReleaseEngineKeys(void) {
-  for (int key = 0; key < kKeyCount; key++) {
-    if (gKeyDown[key])
-      real_Key_Event(key, false);
+  for (int iKey = 0; iKey < KEY_COUNT; iKey++) {
+    if (g_pKeyDown[iKey])
+      g_pfnKey_EventOriginal(iKey, false);
   }
 
-  real_Key_ClearStates();
-  real_ClientDLL_ClearStates();
+  g_pfnKey_ClearStatesOriginal();
+  g_pfnClientDLL_ClearStatesOriginal();
 }
 
 // vgui misses the releases sent while the window is out of focus, and a shift or ctrl it still
 // holds turns a click in the server browser into a range or toggle selection
 static void ReleaseVguiKeys(void) {
-  IInputInternal* input = *gInputInternal;
+  IInputInternal* pInput = *g_ppInputInternal;
 
   for (KeyCode code = 0; code < KEY_LAST; code++) {
-    if (input->vtable->IsKeyDown(input, code))
-      input->vtable->InternalKeyCodeReleased(input, code);
+    if (pInput->vtable->IsKeyDown(pInput, code))
+      pInput->vtable->InternalKeyCodeReleased(pInput, code);
   }
 }
 
@@ -59,15 +60,15 @@ static void ReleaseVguiKeys(void) {
 __attribute__((visibility("default"))) void ClearIOStates(void) __asm__("_Z13ClearIOStatesv");
 
 void ClearIOStates(void) {
-  void* caller = __builtin_return_address(0);
-  if (!real_Key_Event)
-    ResolveEngine(caller);
+  void* pCaller = __builtin_return_address(0);
+  if (!g_pfnKey_EventOriginal)
+    ResolveEngine(pCaller);
 
   Dl_info info;
-  dladdr(caller, &info);
+  dladdr(pCaller, &info);
   // focus changes come through `CGame::AppActivate` and its unexported copy, which `dladdr` can't
   // name, so tell them apart from `VGuiWrap2_Paint` instead
-  if (info.dli_saddr == gVGuiPaint)
+  if (info.dli_saddr == g_pVGuiPaint)
     ReleaseEngineKeys();
   else
     ReleaseVguiKeys();

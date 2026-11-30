@@ -3,63 +3,59 @@
 #include "goldsrc/abi.h"
 #include "hooks/studio.h"
 
-static int (*real_StudioDrawPlayer)(int flags, entity_state_t* pplayer);
+// NOLINTNEXTLINE(readability-identifier-naming)
+static int (*g_pfnStudioDrawPlayerOriginal)(int flags, entity_state_t* pplayer);
 
-enum {
-  kStudioInterfaceVersion = 1,
-  kStudioRender = 1 << 0,  // NOLINT(hicpp-signed-bitwise)
-  kStudioEvents = 1 << 1,  // NOLINT(hicpp-signed-bitwise)
-};
-
-static model_t* Hook_StudioSetupPlayerModel(int iPlayer) {
-  return PlayerRender_SetupPlayerModel(iPlayer);
+// NOLINTNEXTLINE(readability-identifier-naming)
+static model_t* Hook_StudioSetupPlayerModel(int playerindex) {
+  return PlayerRender_SetupPlayerModel(playerindex);
 }
 
-static int DrawPlayerModel(int flags, entity_state_t* pPlayer, int iPlayer, model_t* pModel,
+static int DrawPlayerModel(int iFlags, entity_state_t* pPlayer, int iPlayer, model_t* pModel,
                            int iRenderMode,      // NOLINT(bugprone-easily-swappable-parameters)
                            int iRenderAmount) {  // NOLINT(bugprone-easily-swappable-parameters)
-  cl_entity_t* pCurrentEntity = gEngineStudio.GetCurrentEntity();
+  cl_entity_t* pCurrentEntity = g_engineStudio.GetCurrentEntity();
 
   PlayerRender_BeginModelOverride(iPlayer, pModel);
 
-  int bOverride = PlayerRender_ShouldOverrideRender(pCurrentEntity);
+  int iOverride = PlayerRender_ShouldOverrideRender(pCurrentEntity);
   int iSavedRenderMode = 0;
   int iSavedRenderAmount = 0;
 
-  if (bOverride) {
+  if (iOverride) {
     iSavedRenderMode = pCurrentEntity->curstate.rendermode;
     iSavedRenderAmount = pCurrentEntity->curstate.renderamt;
 
     pCurrentEntity->curstate.rendermode = iRenderMode;
-    gEngineStudio.StudioSetRenderamt(iRenderAmount);
+    g_engineStudio.StudioSetRenderamt(iRenderAmount);
   }
 
-  int iResult = real_StudioDrawPlayer(flags, pPlayer);
+  int iResult = g_pfnStudioDrawPlayerOriginal(iFlags, pPlayer);
 
   PlayerRender_EndModelOverride();
 
-  if (bOverride) {
+  if (iOverride) {
     pCurrentEntity->curstate.rendermode = iSavedRenderMode;
-    gEngineStudio.StudioSetRenderamt(iSavedRenderAmount);
+    g_engineStudio.StudioSetRenderamt(iSavedRenderAmount);
   }
 
   return iResult;
 }
 
-static int Hook_StudioDrawPlayer(int flags, entity_state_t* pPlayer) {
-  if (!(flags & kStudioRender))  // NOLINT(hicpp-signed-bitwise)
-    return real_StudioDrawPlayer(flags, pPlayer);
+static int Hook_StudioDrawPlayer(int iFlags, entity_state_t* pPlayer) {
+  if (!(iFlags & STUDIO_RENDER))  // NOLINT(hicpp-signed-bitwise)
+    return g_pfnStudioDrawPlayerOriginal(iFlags, pPlayer);
 
-  cl_entity_t* pCurrentEntity = gEngineStudio.GetCurrentEntity();
+  cl_entity_t* pCurrentEntity = g_engineStudio.GetCurrentEntity();
   if (!pCurrentEntity->player || pCurrentEntity->index != pPlayer->number ||
       pCurrentEntity->curstate.renderfx == kRenderFxDeadPlayer)
-    return real_StudioDrawPlayer(flags, pPlayer);
+    return g_pfnStudioDrawPlayerOriginal(iFlags, pPlayer);
 
   model_t* pUserModel = NULL;
   model_t* pModelIndex = NULL;
 
   if (!PlayerRender_ShouldRenderModelPair(pPlayer, &pUserModel, &pModelIndex))
-    return real_StudioDrawPlayer(flags, pPlayer);
+    return g_pfnStudioDrawPlayerOriginal(iFlags, pPlayer);
 
   int iPlayer = pPlayer->number - 1;
   entity_state_t savedPlayerState = *pPlayer;
@@ -70,7 +66,7 @@ static int Hook_StudioDrawPlayer(int flags, entity_state_t* pPlayer) {
 
   // draw the server-selected `modelindex` model first
   // NOLINTNEXTLINE(hicpp-signed-bitwise)
-  int iResult = DrawPlayerModel(flags & ~kStudioEvents, pPlayer, iPlayer, pModelIndex, iRenderMode,
+  int iResult = DrawPlayerModel(iFlags & ~STUDIO_EVENTS, pPlayer, iPlayer, pModelIndex, iRenderMode,
                                 iRenderAmount);
 
   *pPlayer = savedPlayerState;
@@ -80,28 +76,29 @@ static int Hook_StudioDrawPlayer(int flags, entity_state_t* pPlayer) {
   int iUserModelRenderAmount = 0;
   PlayerRender_GetUserModelRender(&iUserModelRenderMode, &iUserModelRenderAmount);
 
-  int iUserModelResult = DrawPlayerModel(flags, pPlayer, iPlayer, pUserModel, iUserModelRenderMode,
+  int iUserModelResult = DrawPlayerModel(iFlags, pPlayer, iPlayer, pUserModel, iUserModelRenderMode,
                                          iUserModelRenderAmount);
 
   return iResult ? iResult : iUserModelResult;
 }
 
+// NOLINTNEXTLINE(readability-identifier-naming)
 int HUD_GetStudioModelInterface(int version, void** ppinterface, engine_studio_api_t* pstudio) {
-  if (version != kStudioInterfaceVersion)
-    return gClientOrigFuncs.HUD_GetStudioModelInterface(version, ppinterface, pstudio);
+  if (version != STUDIO_INTERFACE_VERSION)
+    return g_clientOrigFuncs.pfnHUD_GetStudioModelInterface(version, ppinterface, pstudio);
 
   if (pstudio->SetupPlayerModel != Hook_StudioSetupPlayerModel) {
     PlayerRender_Initialize(pstudio->SetupPlayerModel);
     pstudio->SetupPlayerModel = Hook_StudioSetupPlayerModel;
   }
 
-  int iResult = gClientOrigFuncs.HUD_GetStudioModelInterface(version, ppinterface, pstudio);
+  int iResult = g_clientOrigFuncs.pfnHUD_GetStudioModelInterface(version, ppinterface, pstudio);
 
-  gEngineStudio = *pstudio;
+  g_engineStudio = *pstudio;
 
   r_studio_interface_t* pStudioInterface = (r_studio_interface_t*)*ppinterface;
   if (pStudioInterface->StudioDrawPlayer != Hook_StudioDrawPlayer) {
-    real_StudioDrawPlayer = pStudioInterface->StudioDrawPlayer;
+    g_pfnStudioDrawPlayerOriginal = pStudioInterface->StudioDrawPlayer;
     pStudioInterface->StudioDrawPlayer = Hook_StudioDrawPlayer;
   }
 

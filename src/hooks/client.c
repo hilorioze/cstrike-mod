@@ -1,6 +1,7 @@
 #define _GNU_SOURCE  // NOLINT(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp)
 
 #include <dlfcn.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -33,105 +34,107 @@
 #include "loader.h"
 
 typedef struct {
-  int (*MsgFunc_ItemStatus)(const char* pszName, int iSize, void* pbuf);
-  int (*MsgFunc_Money)(const char* pszName, int iSize, void* pbuf);
-  int (*MsgFunc_TeamInfo)(const char* pszName, int iSize, void* pbuf);
+  int (*pfnMsgFunc_ItemStatus)(const char* pszName, int iSize, void* pbuf);
+  int (*pfnMsgFunc_Money)(const char* pszName, int iSize, void* pbuf);
+  int (*pfnMsgFunc_TeamInfo)(const char* pszName, int iSize, void* pbuf);
 } usermsg_orig_funcs_t;
 
-static int gClientIsProxy;
+static bool g_bClientIsProxy;
 
-static usermsg_orig_funcs_t gUsermsgOrigFuncs;
-
-static struct {
-  void (*BEGIN_READ)(void* buf, int size);
-  int (*READ_BYTE)(void);
-  int (*READ_LONG)(void);
-  const char* (*READ_STRING)(void);
-} parsemsg;
-
-static void (*gKeyDown)(kbutton_t* button);
+static usermsg_orig_funcs_t g_usermsgOrigFuncs;
 
 static struct {
-  const char* name;
-  const char* buttonSymbol;
-  kbutton_t* button;
-  void (*original)(void);
-} gInputCommands[] = {
-    {.name = "+attack", .buttonSymbol = "in_attack"},
-    {.name = "+attack2", .buttonSymbol = "in_attack2"},
-    {.name = "+back", .buttonSymbol = "in_back"},
-    {.name = "+duck", .buttonSymbol = "in_duck"},
-    {.name = "+forward", .buttonSymbol = "in_forward"},
-    {.name = "+jump", .buttonSymbol = "in_jump"},
-    {.name = "+moveleft", .buttonSymbol = "in_moveleft"},
-    {.name = "+moveright", .buttonSymbol = "in_moveright"},
-    {.name = "+use", .buttonSymbol = "in_use"},
+  // NOLINTNEXTLINE(readability-identifier-naming)
+  void (*pfnBEGIN_READ)(void* buf, int size);
+  int (*pfnREAD_BYTE)(void);
+  int (*pfnREAD_LONG)(void);
+  const char* (*pfnREAD_STRING)(void);
+} g_parsemsg;
+
+static void (*g_pfnKeyDown)(kbutton_t* b);
+
+static struct {
+  const char* pszName;
+  const char* pszButtonSymbol;
+  kbutton_t* pButton;
+  void (*pfnOriginal)(void);
+} g_rgInputCommands[] = {
+    {.pszName = "+attack", .pszButtonSymbol = "in_attack"},
+    {.pszName = "+attack2", .pszButtonSymbol = "in_attack2"},
+    {.pszName = "+back", .pszButtonSymbol = "in_back"},
+    {.pszName = "+duck", .pszButtonSymbol = "in_duck"},
+    {.pszName = "+forward", .pszButtonSymbol = "in_forward"},
+    {.pszName = "+jump", .pszButtonSymbol = "in_jump"},
+    {.pszName = "+moveleft", .pszButtonSymbol = "in_moveleft"},
+    {.pszName = "+moveright", .pszButtonSymbol = "in_moveright"},
+    {.pszName = "+use", .pszButtonSymbol = "in_use"},
 };
 
 static void HandleKeyDown(void) {
-  const char* name = gEnginefuncs.Cmd_Argv(0);
-  for (size_t i = 0; i < sizeof(gInputCommands) / sizeof(gInputCommands[0]); i++) {
-    if (strcmp(name, gInputCommands[i].name) != 0)
+  const char* pszName = g_enginefuncs.Cmd_Argv(0);
+  for (size_t i = 0; i < sizeof(g_rgInputCommands) / sizeof(g_rgInputCommands[0]); i++) {
+    if (strcmp(pszName, g_rgInputCommands[i].pszName) != 0)
       continue;
 
     // register the press without the spectator menu, mode switches or target changes
     if (Freecam_IsEnabled())
-      gKeyDown(gInputCommands[i].button);
+      g_pfnKeyDown(g_rgInputCommands[i].pButton);
     else
-      gInputCommands[i].original();
+      g_rgInputCommands[i].pfnOriginal();
 
     return;
   }
 }
 
-static int pfnAddCommand(char* name, void (*function)(void)) {
-  for (size_t i = 0; i < sizeof(gInputCommands) / sizeof(gInputCommands[0]); i++) {
-    if (strcmp(name, gInputCommands[i].name) != 0)
+// NOLINTNEXTLINE(readability-identifier-naming)
+static int pfnAddCommand(char* cmd_name, void (*pfnFunction)(void)) {
+  for (size_t i = 0; i < sizeof(g_rgInputCommands) / sizeof(g_rgInputCommands[0]); i++) {
+    if (strcmp(cmd_name, g_rgInputCommands[i].pszName) != 0)
       continue;
 
-    gInputCommands[i].original = function;
+    g_rgInputCommands[i].pfnOriginal = pfnFunction;
 
-    return gEnginefuncs.pfnAddCommand(name, HandleKeyDown);
+    return g_enginefuncs.pfnAddCommand(cmd_name, HandleKeyDown);
   }
 
-  return gEnginefuncs.pfnAddCommand(name, function);
+  return g_enginefuncs.pfnAddCommand(cmd_name, pfnFunction);
 }
 
 static void pfnFillRGBA(int x, int y, int w, int h, int r, int g, int b, int a) {
   if (Nvg_ShouldSuppressOverlay(x, y, w, h, r, g, b, a))
     return;
 
-  gEnginefuncs.pfnFillRGBA(x, y, w, h, r, g, b, a);
+  g_enginefuncs.pfnFillRGBA(x, y, w, h, r, g, b, a);
 }
 
 static int MsgFunc_ItemStatus(const char* pszName, int iSize, void* pbuf) {
-  parsemsg.BEGIN_READ(pbuf, iSize);
+  g_parsemsg.pfnBEGIN_READ(pbuf, iSize);
 
-  int iItemStatus = parsemsg.READ_BYTE();
+  int iItemStatus = g_parsemsg.pfnREAD_BYTE();
 
   Nvg_OnItemStatus(iItemStatus);
 
-  return gUsermsgOrigFuncs.MsgFunc_ItemStatus(pszName, iSize, pbuf);
+  return g_usermsgOrigFuncs.pfnMsgFunc_ItemStatus(pszName, iSize, pbuf);
 }
 
 static int MsgFunc_Money(const char* pszName, int iSize, void* pbuf) {
-  parsemsg.BEGIN_READ(pbuf, iSize);
+  g_parsemsg.pfnBEGIN_READ(pbuf, iSize);
 
-  int dollars = parsemsg.READ_LONG();
+  int iDollars = g_parsemsg.pfnREAD_LONG();
 
-  BuyAmmo_OnMoney(dollars);
+  BuyAmmo_OnMoney(iDollars);
 
-  return gUsermsgOrigFuncs.MsgFunc_Money(pszName, iSize, pbuf);
+  return g_usermsgOrigFuncs.pfnMsgFunc_Money(pszName, iSize, pbuf);
 }
 
 static int MsgFunc_TeamInfo(const char* pszName, int iSize, void* pbuf) {
-  parsemsg.BEGIN_READ(pbuf, iSize);
+  g_parsemsg.pfnBEGIN_READ(pbuf, iSize);
 
-  int iPlayer = parsemsg.READ_BYTE();
+  int iPlayer = g_parsemsg.pfnREAD_BYTE();
 
-  PlayerState_SetTeamFromName(iPlayer, parsemsg.READ_STRING());
+  PlayerState_SetTeamFromName(iPlayer, g_parsemsg.pfnREAD_STRING());
 
-  return gUsermsgOrigFuncs.MsgFunc_TeamInfo(pszName, iSize, pbuf);
+  return g_usermsgOrigFuncs.pfnMsgFunc_TeamInfo(pszName, iSize, pbuf);
 }
 
 // NOLINTNEXTLINE(misc-unused-parameters)
@@ -139,110 +142,114 @@ static int MsgFunc_ClCorpse(const char* pszName, int iSize, void* pbuf) {
   return 1;
 }
 
-static int pfnHookUserMsg(char* szMsgName, int (*pfn)(const char*, int, void*)) {
-  if (strcmp(szMsgName, "ClCorpse") == 0)
-    return gEnginefuncs.pfnHookUserMsg(szMsgName, MsgFunc_ClCorpse);
+// NOLINTNEXTLINE(readability-identifier-naming)
+static int pfnHookUserMsg(char* pszName, int (*pfn)(const char*, int, void*)) {
+  if (strcmp(pszName, "ClCorpse") == 0)
+    return g_enginefuncs.pfnHookUserMsg(pszName, MsgFunc_ClCorpse);
 
-  if (strcmp(szMsgName, "ItemStatus") == 0) {
-    gUsermsgOrigFuncs.MsgFunc_ItemStatus = pfn;
+  if (strcmp(pszName, "ItemStatus") == 0) {
+    g_usermsgOrigFuncs.pfnMsgFunc_ItemStatus = pfn;
 
-    return gEnginefuncs.pfnHookUserMsg(szMsgName, MsgFunc_ItemStatus);
+    return g_enginefuncs.pfnHookUserMsg(pszName, MsgFunc_ItemStatus);
   }
 
-  if (strcmp(szMsgName, "Money") == 0) {
-    gUsermsgOrigFuncs.MsgFunc_Money = pfn;
+  if (strcmp(pszName, "Money") == 0) {
+    g_usermsgOrigFuncs.pfnMsgFunc_Money = pfn;
 
-    return gEnginefuncs.pfnHookUserMsg(szMsgName, MsgFunc_Money);
+    return g_enginefuncs.pfnHookUserMsg(pszName, MsgFunc_Money);
   }
 
-  if (strcmp(szMsgName, "TeamInfo") == 0) {
-    gUsermsgOrigFuncs.MsgFunc_TeamInfo = pfn;
+  if (strcmp(pszName, "TeamInfo") == 0) {
+    g_usermsgOrigFuncs.pfnMsgFunc_TeamInfo = pfn;
 
-    return gEnginefuncs.pfnHookUserMsg(szMsgName, MsgFunc_TeamInfo);
+    return g_enginefuncs.pfnHookUserMsg(pszName, MsgFunc_TeamInfo);
   }
 
-  return gEnginefuncs.pfnHookUserMsg(szMsgName, pfn);
+  return g_enginefuncs.pfnHookUserMsg(pszName, pfn);
 }
 
+// NOLINTNEXTLINE(readability-identifier-naming)
 static void pfnGetPlayerInfo(int ent_num, hud_player_info_t* pinfo) {
-  gEnginefuncs.pfnGetPlayerInfo(ent_num, pinfo);
+  g_enginefuncs.pfnGetPlayerInfo(ent_num, pinfo);
 
   Bot_ApplyPlayerInfo(ent_num, pinfo);
 }
 
+// NOLINTNEXTLINE(readability-identifier-naming)
 static const char* PlayerInfo_ValueForKey(int playerNum, const char* key) {
-  const char* value = gEnginefuncs.PlayerInfo_ValueForKey(playerNum, key);
+  const char* pszValue = g_enginefuncs.PlayerInfo_ValueForKey(playerNum, key);
 
-  return Bot_OverridePlayerInfoValue(playerNum, key, value);
+  return Bot_OverridePlayerInfoValue(playerNum, key, pszValue);
 }
 
-// NOLINTNEXTLINE(misc-unused-parameters,bugprone-easily-swappable-parameters)
+// NOLINTNEXTLINE(misc-unused-parameters,bugprone-easily-swappable-parameters,readability-identifier-naming)
 static void V_ApplyShake(float* origin, float* angles, float factor) {
 }
 
-static void ResolveParsemsg(void* clientModule) {
-  parsemsg.BEGIN_READ = RealDlsym(clientModule, "_Z10BEGIN_READPvi");
-  parsemsg.READ_BYTE = RealDlsym(clientModule, "_Z9READ_BYTEv");
-  parsemsg.READ_LONG = RealDlsym(clientModule, "_Z9READ_LONGv");
-  parsemsg.READ_STRING = RealDlsym(clientModule, "_Z11READ_STRINGv");
+static void ResolveParsemsg(void* pClientModule) {
+  g_parsemsg.pfnBEGIN_READ = RealDlsym(pClientModule, "_Z10BEGIN_READPvi");
+  g_parsemsg.pfnREAD_BYTE = RealDlsym(pClientModule, "_Z9READ_BYTEv");
+  g_parsemsg.pfnREAD_LONG = RealDlsym(pClientModule, "_Z9READ_LONGv");
+  g_parsemsg.pfnREAD_STRING = RealDlsym(pClientModule, "_Z11READ_STRINGv");
 
-  if (!parsemsg.BEGIN_READ || !parsemsg.READ_BYTE || !parsemsg.READ_LONG || !parsemsg.READ_STRING)
+  if (!g_parsemsg.pfnBEGIN_READ || !g_parsemsg.pfnREAD_BYTE || !g_parsemsg.pfnREAD_LONG ||
+      !g_parsemsg.pfnREAD_STRING)
     __builtin_trap();
 }
 
-static void ResolveInput(void* clientModule) {
-  gKeyDown = RealDlsym(clientModule, "_Z7KeyDownP9kbutton_s");
-  for (size_t i = 0; i < sizeof(gInputCommands) / sizeof(gInputCommands[0]); i++)
-    gInputCommands[i].button = RealDlsym(clientModule, gInputCommands[i].buttonSymbol);
+static void ResolveInput(void* pClientModule) {
+  g_pfnKeyDown = RealDlsym(pClientModule, "_Z7KeyDownP9kbutton_s");
+  for (size_t i = 0; i < sizeof(g_rgInputCommands) / sizeof(g_rgInputCommands[0]); i++)
+    g_rgInputCommands[i].pButton = RealDlsym(pClientModule, g_rgInputCommands[i].pszButtonSymbol);
 }
 
-static int IsCsldrProxy(void* module) {
-  const char** pProgramVersion = (const char**)RealDlsym(module, "programVersion");
-  if (!pProgramVersion || !*pProgramVersion)
-    return 0;
+static bool IsCsldrProxy(void* pModule) {
+  const char** ppszProgramVersion = (const char**)RealDlsym(pModule, "programVersion");
+  if (!ppszProgramVersion || !*ppszProgramVersion)
+    return false;
 
-  return strncmp(*pProgramVersion, "\ncsldr version:", sizeof("\ncsldr version:") - 1) == 0;
+  return strncmp(*ppszProgramVersion, "\ncsldr version:", sizeof("\ncsldr version:") - 1) == 0;
 }
 
 static void* ResolveClientModule(void) {
   Dl_info clientInfo;
-  if (!dladdr((void*)gClientOrigFuncs.Initialize, &clientInfo))
+  if (!dladdr((void*)g_clientOrigFuncs.pfnInitialize, &clientInfo))
     __builtin_trap();
 
-  void* immediateModule = dlopen(clientInfo.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
-  if (!immediateModule)
+  void* pImmediateModule = dlopen(clientInfo.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
+  if (!pImmediateModule)
     __builtin_trap();
 
-  gClientIsProxy = IsCsldrProxy(immediateModule);
-  if (!gClientIsProxy)
-    return immediateModule;
+  g_bClientIsProxy = IsCsldrProxy(pImmediateModule);
+  if (!g_bClientIsProxy)
+    return pImmediateModule;
 
-  dlclose(immediateModule);
+  dlclose(pImmediateModule);
 
-  size_t clientDirectoryLength = strlen(clientInfo.dli_fname) - strlen("client.so");
-  char clientPath[clientDirectoryLength + sizeof("client_orig.so")];
+  size_t nClientDirectoryLength = strlen(clientInfo.dli_fname) - strlen("client.so");
+  char szClientPath[nClientDirectoryLength + sizeof("client_orig.so")];
   // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling)
-  (void)snprintf(clientPath, sizeof(clientPath), "%.*sclient_orig.so", (int)clientDirectoryLength,
-                 clientInfo.dli_fname);
+  (void)snprintf(szClientPath, sizeof(szClientPath), "%.*sclient_orig.so",
+                 (int)nClientDirectoryLength, clientInfo.dli_fname);
 
-  void* clientOrigModule = dlopen(clientPath, RTLD_LAZY | RTLD_NOLOAD);
-  if (!clientOrigModule)
+  void* pClientOrigModule = dlopen(szClientPath, RTLD_LAZY | RTLD_NOLOAD);
+  if (!pClientOrigModule)
     __builtin_trap();
 
-  return clientOrigModule;
+  return pClientOrigModule;
 }
 
 int Initialize(cl_enginefunc_t* pEnginefuncs, int iVersion) {
-  void* clientModule = ResolveClientModule();
-  ResolveParsemsg(clientModule);
-  ResolveInput(clientModule);
+  void* pClientModule = ResolveClientModule();
+  ResolveParsemsg(pClientModule);
+  ResolveInput(pClientModule);
 
-  gEnginefuncs = *pEnginefuncs;
+  g_enginefuncs = *pEnginefuncs;
   Auth_Initialize();
-  Nvg_Initialize(clientModule);
-  Crosshair_Initialize(clientModule);
-  Chat_Initialize(clientModule);
-  HealthWarning_Initialize(clientModule);
+  Nvg_Initialize(pClientModule);
+  Crosshair_Initialize(pClientModule);
+  Chat_Initialize(pClientModule);
+  HealthWarning_Initialize(pClientModule);
   Intermission_Initialize();
   AutoFlashlight_Initialize();
   MouseWheel_Initialize();
@@ -259,22 +266,23 @@ int Initialize(cl_enginefunc_t* pEnginefuncs, int iVersion) {
   pEnginefuncs->pfnAddCommand("cstatus", CStatus_Command);
   pEnginefuncs->pfnAddCommand("cuserinfo", CUserinfo_Command);
 
-  Scoreboard_Initialize(clientModule);
+  Scoreboard_Initialize(pClientModule);
 
-  dlclose(clientModule);
+  dlclose(pClientModule);
 
-  return gClientOrigFuncs.Initialize(pEnginefuncs, iVersion);
+  return g_clientOrigFuncs.pfnInitialize(pEnginefuncs, iVersion);
 }
 
 int HUD_VidInit(void) {
   Freecam_Reset();
 
-  return gClientOrigFuncs.HUD_VidInit();
+  return g_clientOrigFuncs.pfnHUD_VidInit();
 }
 
+// NOLINTNEXTLINE(readability-identifier-naming)
 void CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
   Freecam_BeforeCreateMove();
-  gClientOrigFuncs.CL_CreateMove(frametime, cmd, active);
+  g_clientOrigFuncs.pfnCL_CreateMove(frametime, cmd, active);
 
   // auto-reload tells the player's own attack presses apart, so it sees the command before the
   // features releasing attack
@@ -295,20 +303,21 @@ int CL_IsThirdPerson(void) {
   if (Freecam_IsEnabled())
     return 1;
 
-  return gClientOrigFuncs.CL_IsThirdPerson();
+  return g_clientOrigFuncs.pfnCL_IsThirdPerson();
 }
 
-void V_CalcRefdef(ref_params_t* params) {
-  int secondaryView = params->nextView;
-  gClientOrigFuncs.V_CalcRefdef(params);
+void V_CalcRefdef(ref_params_t* pparams) {
+  int iSecondaryView = pparams->nextView;
+  g_clientOrigFuncs.pfnV_CalcRefdef(pparams);
 
-  if (!secondaryView)
-    Freecam_CalcRefdef(params);
+  if (!iSecondaryView)
+    Freecam_CalcRefdef(pparams);
 }
 
+// NOLINTBEGIN(readability-identifier-naming)
 void HUD_PostRunCmd(local_state_t* from, local_state_t* to, usercmd_t* cmd, int runfuncs,
                     double time, unsigned int random_seed) {
-  gClientOrigFuncs.HUD_PostRunCmd(from, to, cmd, runfuncs, time, random_seed);
+  g_clientOrigFuncs.pfnHUD_PostRunCmd(from, to, cmd, runfuncs, time, random_seed);
 
   AutoPistol_OnPostRunCmd(to);
   AutoReload_OnPostRunCmd(to);
@@ -317,35 +326,39 @@ void HUD_PostRunCmd(local_state_t* from, local_state_t* to, usercmd_t* cmd, int 
   AutoUse_OnPostRunCmd(to);
   AutoFlashlight_OnPostRunCmd(to);
 }
+// NOLINTEND(readability-identifier-naming)
 
+// NOLINTNEXTLINE(readability-identifier-naming)
 int HUD_AddEntity(int type, cl_entity_t* ent, const char* modelname) {
   PlayerRender_ApplyEntity(type, ent, modelname);
   PassableBrush_ApplyEntity(ent);
 
-  int result = gClientOrigFuncs.HUD_AddEntity(type, ent, modelname);
+  int iResult = g_clientOrigFuncs.pfnHUD_AddEntity(type, ent, modelname);
 
   // a proxy's zero result can mean its own renderer accepted the entity
-  return !gClientIsProxy && Freecam_IsEnabled() ? 1 : result;
+  return !g_bClientIsProxy && Freecam_IsEnabled() ? 1 : iResult;
 }
 
+// NOLINTNEXTLINE(readability-identifier-naming)
 int HUD_AddEntityNative(int type, cl_entity_t* ent, const char* modelname) {
-  int result = gClientOrigFuncs.HUD_AddEntityNative(type, ent, modelname);
+  int iResult = g_clientOrigFuncs.pfnHUD_AddEntityNative(type, ent, modelname);
 
   // keep the observed player visible when the main view or inset is in-eye
-  return Freecam_IsEnabled() ? 1 : result;
+  return Freecam_IsEnabled() ? 1 : iResult;
 }
 
 void HUD_DrawNormalTriangles(void) {
   // keep the spectator overview out of the detached 3d view
   if (!Freecam_IsEnabled())
-    gClientOrigFuncs.HUD_DrawNormalTriangles();
+    g_clientOrigFuncs.pfnHUD_DrawNormalTriangles();
 }
 
+// NOLINTNEXTLINE(readability-identifier-naming)
 int HUD_Key_Event(int down, int keynum, const char* pszCurrentBinding) {
   AutoFlashlight_HandleKeyEvent(down, keynum, pszCurrentBinding);
 
   if (Nvg_HandleKeyEvent(down, pszCurrentBinding))
     return 0;
 
-  return gClientOrigFuncs.HUD_Key_Event(down, keynum, pszCurrentBinding);
+  return g_clientOrigFuncs.pfnHUD_Key_Event(down, keynum, pszCurrentBinding);
 }

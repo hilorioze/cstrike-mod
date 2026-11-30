@@ -5,25 +5,25 @@
 #include "goldsrc/abi.h"
 #include "server.h"
 
-static bool gAlive;
-static bool gUsePassed;
+static bool g_bAlive;
+static bool g_bUsePassed;
 
-void AutoUse_OnPostRunCmd(const local_state_t* to) {
-  gAlive = PlayerState_IsAlive(to);
+void AutoUse_OnPostRunCmd(const local_state_t* pTo) {
+  g_bAlive = PlayerState_IsAlive(pTo);
 }
 
-void AutoUse_CreateMove(usercmd_t* cmd) {
+void AutoUse_CreateMove(usercmd_t* pCmd) {
   // NOLINTNEXTLINE(hicpp-signed-bitwise)
-  if (!gAlive || !(cmd->buttons & IN_USE) || !Server_IsFeatureEnabled(kFeatureAutoUse)) {
-    gUsePassed = false;
+  if (!g_bAlive || !(pCmd->buttons & IN_USE) || !Server_IsFeatureEnabled(FEATURE_AUTO_USE)) {
+    g_bUsePassed = false;
 
     return;
   }
 
   // the server uses most entities only on a fresh press: release use in every other command so a
   // held use presses again
-  if (gUsePassed)
-    cmd->buttons &= ~IN_USE;  // NOLINT(hicpp-signed-bitwise)
+  if (g_bUsePassed)
+    pCmd->buttons &= ~IN_USE;  // NOLINT(hicpp-signed-bitwise)
 
-  gUsePassed = !gUsePassed;
+  g_bUsePassed = !g_bUsePassed;
 }

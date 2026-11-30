@@ -3,15 +3,16 @@
 #include "cstrike/abi.h"
 #include "cstrike/player_state.h"
 #include "globals.h"
+#include "goldsrc/abi.h"
 
-static short g_PlayerTeam[MAX_PLAYERS + 1];
+static short g_rgsPlayerTeam[MAX_PLAYERS + 1];
 
 int PlayerState_GetTeam(int iPlayer) {
-  return g_PlayerTeam[iPlayer];
+  return g_rgsPlayerTeam[iPlayer];
 }
 
 static void PlayerState_SetTeam(int iPlayer, int iTeam) {
-  g_PlayerTeam[iPlayer] = iTeam;
+  g_rgsPlayerTeam[iPlayer] = iTeam;
 }
 
 void PlayerState_SetTeamFromName(int iPlayer, const char* pszTeamName) {
@@ -28,11 +29,11 @@ void PlayerState_SetTeamFromName(int iPlayer, const char* pszTeamName) {
     PlayerState_SetTeam(iPlayer, TEAM_UNASSIGNED);
 }
 
-bool PlayerState_IsAlive(const local_state_t* state) {
-  return state->client.health > 0 && state->client.iuser1 == OBS_NONE;
+bool PlayerState_IsAlive(const local_state_t* pState) {
+  return pState->client.health > 0 && pState->client.iuser1 == OBS_NONE;
 }
 
-bool PlayerState_IsWeaponPredicted(const local_state_t* state) {
+bool PlayerState_IsWeaponPredicted(const local_state_t* pState) {
   // the client predicts weapons only for a living, non-spectating local player with `cl_lw` on
-  return PlayerState_IsAlive(state) && gEnginefuncs.pfnGetCvarFloat("cl_lw") != 0;
+  return PlayerState_IsAlive(pState) && g_enginefuncs.pfnGetCvarFloat("cl_lw") != 0;
 }

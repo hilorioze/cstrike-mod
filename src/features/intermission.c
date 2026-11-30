@@ -10,21 +10,21 @@
 
 void Intermission_Initialize(void) {
   Dl_info engineInfo;
-  if (!dladdr((void*)gEnginefuncs.pfnGetCvarFloat, &engineInfo))
+  if (!dladdr((void*)g_enginefuncs.pfnGetCvarFloat, &engineInfo))
     __builtin_trap();
 
-  void* engineModule = dlopen(engineInfo.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
-  if (!engineModule)
+  void* pEngineModule = dlopen(engineInfo.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
+  if (!pEngineModule)
     __builtin_trap();
 
-  uint8_t* parseIntermission = RealDlsym(engineModule, "CL_Parse_Intermission");
-  if (!parseIntermission)
+  uint8_t* pubParseIntermission = RealDlsym(pEngineModule, "CL_Parse_Intermission");
+  if (!pubParseIntermission)
     __builtin_trap();
 
   // `svc_intermission` has no payload; return before it sets `cl.intermission`, which stops
   // prediction, mouse look and the normal hud
-  static uint8_t returnInstruction[] = {0xc3};
-  CodePatch_Apply(parseIntermission, returnInstruction, sizeof(returnInstruction));
+  static uint8_t rgubReturnInstruction[] = {0xc3};
+  CodePatch_Apply(pubParseIntermission, rgubReturnInstruction, sizeof(rgubReturnInstruction));
 
-  dlclose(engineModule);
+  dlclose(pEngineModule);
 }

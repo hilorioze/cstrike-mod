@@ -17,24 +17,29 @@
 #include "loader.h"
 #include "server.h"
 
-static cvar_t* gAuth;
-static cvar_t* gAuthKey;
-static cvar_t* gAuthVolumeId;
-static cvar_t* gAuthAccountId;
-static const qboolean* gHostInitialized;
-static void* (*gOpenPathId)(const char* path, const char* mode, const char* pathId);
-static int (*gFilePrintf)(void* file, const char* format, ...);
-static void (*gCloseFile)(void* file);
-static void (*gWriteConfigurationOriginal)(void);
-static auth_ticket_config_t gTicketConfig;
-static bool gNativeConnection;
-static uint32_t gNativeIp;
-static uint16_t gNativePort;
-static void (*gSendConnectPacketOriginal)(void);
-static void (*gDisconnect)(void);
-static int (*gInitiateGameConnectionOriginal)(void* ticket, int capacity, uint64_t serverId,
-                                              uint32_t ip, uint16_t port, int secure);
-static void (*gTerminateGameConnectionOriginal)(uint32_t ip, uint16_t port);
+static cvar_t* g_pAuth;
+static cvar_t* g_pAuthKey;
+static cvar_t* g_pAuthVolumeId;
+static cvar_t* g_pAuthAccountId;
+static const qboolean* g_pHostInitialized;
+static void* (*g_pfnOpenPathId)(const char* pFileName, const char* pOptions, const char* pathID);
+// NOLINTBEGIN(readability-identifier-naming)
+static int (*g_pfnFilePrintf)(void* file, const char* pFormat, ...);
+static void (*g_pfnCloseFile)(void* file);
+// NOLINTEND(readability-identifier-naming)
+static void (*g_pfnWriteConfigurationOriginal)(void);
+static auth_ticket_config_t g_ticketConfig;
+static bool g_bNativeConnection;
+static uint32_t g_unNativeIp;
+static uint16_t g_usNativePort;
+static void (*g_pfnSendConnectPacketOriginal)(void);
+static void (*g_pfnDisconnect)(void);
+// NOLINTBEGIN(readability-identifier-naming)
+static int (*g_pfnInitiateGameConnectionOriginal)(void* pData, int cbMaxData, uint64_t steamID,
+                                                  uint32_t unIPServer, uint16_t usPortServer,
+                                                  int bSecure);
+static void (*g_pfnTerminateGameConnectionOriginal)(uint32_t unIPServer, uint16_t usPortServer);
+// NOLINTEND(readability-identifier-naming)
 
 #define SETTINGS_FORMAT \
   "cl_auth \"%s\"\ncl_authkey \"%s\"\ncl_auth_volumeid \"%s\"\ncl_auth_accountid \"%s\"\n"
@@ -42,21 +47,21 @@ static void (*gTerminateGameConnectionOriginal)(uint32_t ip, uint16_t port);
 // keep the settings out of `config.cfg`: the engine rewrites it without unregistered cvars, so a
 // game run without the mod would drop the auth mode and identity
 static void Host_WriteConfiguration(void) {
-  gWriteConfigurationOriginal();
+  g_pfnWriteConfigurationOriginal();
 
   // a shutdown during startup comes before `auth.cfg` runs and would overwrite it with the defaults
-  if (!*gHostInitialized)
+  if (!*g_pHostInitialized)
     return;
 
-  void* file = gOpenPathId("auth.cfg", "w", "GAMECONFIG");
-  gFilePrintf(file, SETTINGS_FORMAT, gAuth->string, gAuthKey->string, gAuthVolumeId->string,
-              gAuthAccountId->string);
-  gCloseFile(file);
+  void* pFile = g_pfnOpenPathId("auth.cfg", "w", "GAMECONFIG");
+  g_pfnFilePrintf(pFile, SETTINGS_FORMAT, g_pAuth->string, g_pAuthKey->string,
+                  g_pAuthVolumeId->string, g_pAuthAccountId->string);
+  g_pfnCloseFile(pFile);
 }
 
 static void GenerateKey(void) {
-  uint8_t random[64];
-  if (getrandom(random, sizeof(random), 0) != sizeof(random))
+  uint8_t rgubRandom[64];
+  if (getrandom(rgubRandom, sizeof(rgubRandom), 0) != sizeof(rgubRandom))
     __builtin_trap();
 
   // copy what real clients send so the key doesn't stand out in the server log: revemu sends its
@@ -64,189 +69,195 @@ static void GenerateKey(void) {
   // shape, 25 lowercase hex digits of an md5 followed by 7 base36 characters its spoofer picks to
   // steer the steam id; the letters keep reunion treating either as an hdd serial rather than a
   // number
-  auth_kind_t kind = AuthTicket_FindKind(gAuth->string);
-  size_t hexLength = kind != kAuthInvalid && AuthTicket_GetKeyLimit(kind) == 32 ? 25 : 0;
-  size_t length = hexLength ? 32 : sizeof(random);
+  auth_kind_t kind = AuthTicket_FindKind(g_pAuth->string);
+  size_t nHexLength = kind != AUTH_INVALID && AuthTicket_GetKeyLimit(kind) == 32 ? 25 : 0;
+  size_t nLength = nHexLength ? 32 : sizeof(rgubRandom);
 
-  char key[sizeof(random) + 1];
-  static const char hex[] = "0123456789abcdef";
-  static const char base36[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  for (size_t i = 0; i < length; i++)
-    key[i] = i < hexLength ? hex[random[i] & 15U] : base36[random[i] % (sizeof(base36) - 1)];
-  key[length] = '\0';
+  char szKey[sizeof(rgubRandom) + 1];
+  static const char szHex[] = "0123456789abcdef";
+  static const char szBase36[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  for (size_t i = 0; i < nLength; i++)
+    szKey[i] = i < nHexLength ? szHex[rgubRandom[i] & 15U]
+                              : szBase36[rgubRandom[i] % (sizeof(szBase36) - 1)];
+  szKey[nLength] = '\0';
 
-  gEnginefuncs.Cvar_Set("cl_authkey", key);
+  g_enginefuncs.Cvar_Set("cl_authkey", szKey);
 }
 
 static void GenerateVolumeId(void) {
-  uint32_t value;
-  if (getrandom(&value, sizeof(value), 0) != sizeof(value))
+  uint32_t unValue;
+  if (getrandom(&unValue, sizeof(unValue), 0) != sizeof(unValue))
     __builtin_trap();
 
   // a windows volume serial is a full 32-bit number; reunion masks the top bit itself and treats 0
   // as pending, so draw all 32 bits and only avoid 0 (the old `& 0x7fffffff | 0x10000` left bit 31
   // clear and bit 16 set on every id, an obvious tell)
-  if (!value)
-    value = 1;
+  if (!unValue)
+    unValue = 1;
 
-  char text[11];
-  (void)snprintf(text, sizeof(text), "%u", value);
-  gEnginefuncs.Cvar_Set(gAuthVolumeId->name, text);
+  char szText[11];
+  (void)snprintf(szText, sizeof(szText), "%u", unValue);
+  g_enginefuncs.Cvar_Set(g_pAuthVolumeId->name, szText);
 }
 
 static void GenerateAccountId(void) {
-  uint32_t random;
-  if (getrandom(&random, sizeof(random), 0) != sizeof(random))
+  uint32_t unRandom;
+  if (getrandom(&unRandom, sizeof(unRandom), 0) != sizeof(unRandom))
     __builtin_trap();
 
   // steam account ids are assigned upwards from 1 and currently reach into the ~1.7 billion range;
   // stay inside that window so the id reads like a real account number and lands above the 0/1234
   // values avsmp turns into `STEAM_ID_PENDING`
-  uint32_t value = 10000000U + random % 1490000000U;
+  uint32_t unValue = 10000000U + unRandom % 1490000000U;
 
-  char text[11];
-  (void)snprintf(text, sizeof(text), "%u", value);
-  gEnginefuncs.Cvar_Set(gAuthAccountId->name, text);
+  char szText[11];
+  (void)snprintf(szText, sizeof(szText), "%u", unValue);
+  g_enginefuncs.Cvar_Set(g_pAuthAccountId->name, szText);
 }
 
 static void EnsureIdentity(void) {
-  bool generated = false;
-  if (!gAuthKey->string[0]) {
+  bool bGenerated = false;
+  if (!g_pAuthKey->string[0]) {
     GenerateKey();
-    generated = true;
+    bGenerated = true;
   }
-  if (!gAuthVolumeId->string[0]) {
+  if (!g_pAuthVolumeId->string[0]) {
     GenerateVolumeId();
-    generated = true;
+    bGenerated = true;
   }
-  if (!gAuthAccountId->string[0]) {
+  if (!g_pAuthAccountId->string[0]) {
     GenerateAccountId();
-    generated = true;
+    bGenerated = true;
   }
 
-  if (generated)
+  if (bGenerated)
     Host_WriteConfiguration();
 }
 
-static bool ReadIdentifier(const cvar_t* variable, uint32_t* result) {
-  const char* text = variable->string;
-  bool hexadecimal = text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
+static bool ReadIdentifier(const cvar_t* pVariable, uint32_t* punResult) {
+  const char* pszText = pVariable->string;
+  bool bHexadecimal = pszText[0] == '0' && (pszText[1] == 'x' || pszText[1] == 'X');
   errno = 0;
-  char* end;
-  unsigned long long value = strtoull(text, &end, hexadecimal ? 16 : 10);
-  if (text[0] < '0' || text[0] > '9' || errno || *end || value > UINT32_MAX) {
-    gEnginefuncs.Con_Printf("%s must be an unsigned 32-bit integer (decimal or 0xhex)\n",
-                            variable->name);
+  char* pszEnd;
+  unsigned long long ullValue = strtoull(pszText, &pszEnd, bHexadecimal ? 16 : 10);
+  if (pszText[0] < '0' || pszText[0] > '9' || errno || *pszEnd || ullValue > UINT32_MAX) {
+    g_enginefuncs.Con_Printf("%s must be an unsigned 32-bit integer (decimal or 0xhex)\n",
+                             pVariable->name);
 
     return false;
   }
 
-  *result = (uint32_t)value;
+  *punResult = (uint32_t)ullValue;
 
   return true;
 }
 
 static bool PrepareTicket(void) {
-  gTicketConfig.kind = AuthTicket_FindKind(gAuth->string);
-  if (gTicketConfig.kind == kAuthInvalid) {
-    gEnginefuncs.Con_Printf("unknown cl_auth mode '%s'; use auth to list modes\n", gAuth->string);
+  g_ticketConfig.kind = AuthTicket_FindKind(g_pAuth->string);
+  if (g_ticketConfig.kind == AUTH_INVALID) {
+    g_enginefuncs.Con_Printf("unknown cl_auth mode '%s'; use auth to list modes\n",
+                             g_pAuth->string);
 
     return false;
   }
 
-  if (gTicketConfig.kind != kAuthSteam && gTicketConfig.kind != kAuthNoSteam &&
-      gTicketConfig.kind != kAuthSetti)
+  if (g_ticketConfig.kind != AUTH_STEAM && g_ticketConfig.kind != AUTH_NO_STEAM &&
+      g_ticketConfig.kind != AUTH_SETTI)
     EnsureIdentity();
 
-  size_t keyLimit = AuthTicket_GetKeyLimit(gTicketConfig.kind);
-  if (keyLimit) {
-    size_t keyLength = strlen(gAuthKey->string);
-    if (keyLength == 0 || keyLength > keyLimit) {
-      gEnginefuncs.Con_Printf(
+  size_t nKeyLimit = AuthTicket_GetKeyLimit(g_ticketConfig.kind);
+  if (nKeyLimit) {
+    size_t nKeyLength = strlen(g_pAuthKey->string);
+    if (nKeyLength == 0 || nKeyLength > nKeyLimit) {
+      g_enginefuncs.Con_Printf(
           "%s requires cl_authkey with 1..%zu bytes; auth regenerate makes one for this mode\n",
-          gAuth->string, keyLimit);
+          g_pAuth->string, nKeyLimit);
 
       return false;
     }
 
-    gTicketConfig.key = gAuthKey->string;
+    g_ticketConfig.pszKey = g_pAuthKey->string;
   }
 
-  if (gTicketConfig.kind == kAuthOldRevEmu || gTicketConfig.kind == kAuthSteamEmu)
-    return ReadIdentifier(gAuthVolumeId, &gTicketConfig.volumeId);
+  if (g_ticketConfig.kind == AUTH_OLD_REV_EMU || g_ticketConfig.kind == AUTH_STEAM_EMU)
+    return ReadIdentifier(g_pAuthVolumeId, &g_ticketConfig.unVolumeId);
 
-  if (gTicketConfig.kind == kAuthAVSMP)
-    return ReadIdentifier(gAuthAccountId, &gTicketConfig.accountId);
+  if (g_ticketConfig.kind == AUTH_AVSMP)
+    return ReadIdentifier(g_pAuthAccountId, &g_ticketConfig.unAccountId);
 
   return true;
 }
 
 static void CL_SendConnectPacket(void) {
   if (!PrepareTicket()) {
-    gDisconnect();
+    g_pfnDisconnect();
 
     return;
   }
 
-  gSendConnectPacketOriginal();
+  g_pfnSendConnectPacketOriginal();
 }
 
-static int Steam_GSInitiateGameConnection(void* ticket, int capacity, uint64_t serverId,
-                                          uint32_t ip, uint16_t port, int secure) {
-  if (gTicketConfig.kind == kAuthSteam) {
+// NOLINTBEGIN(readability-identifier-naming)
+static int Steam_GSInitiateGameConnection(void* pData, int cbMaxData, uint64_t steamID,
+                                          uint32_t unIPServer, uint16_t usPortServer, int bSecure) {
+  if (g_ticketConfig.kind == AUTH_STEAM) {
     // steam reports the server it is given to friends; it only warns about a zero address and the
     // ticket doesn't carry it, so a zero one still connects and shows just the game. the engine
     // passes the address in `netadr_t` byte order
-    netadr_t address = {.type = NA_IP, .port = port};
-    memcpy(address.ip, &ip, sizeof(address.ip));
-    if (Server_IsFeatureEnabledAt(kFeatureHideServer, &address)) {
-      serverId = 0;
-      ip = 0;
-      port = 0;
+    netadr_t address = {.type = NA_IP, .port = usPortServer};
+    memcpy(address.ip, &unIPServer, sizeof(address.ip));
+    if (Server_IsFeatureEnabledAt(FEATURE_HIDE_SERVER, &address)) {
+      steamID = 0;
+      unIPServer = 0;
+      usPortServer = 0;
     }
 
-    gNativeConnection = true;
-    gNativeIp = ip;
-    gNativePort = port;
+    g_bNativeConnection = true;
+    g_unNativeIp = unIPServer;
+    g_usNativePort = usPortServer;
 
-    return gInitiateGameConnectionOriginal(ticket, capacity, serverId, ip, port, secure);
+    return g_pfnInitiateGameConnectionOriginal(pData, cbMaxData, steamID, unIPServer, usPortServer,
+                                               bSecure);
   }
 
-  size_t size = AuthTicket_GetSize(gTicketConfig.kind);
-  AuthTicket_Generate(ticket, &gTicketConfig);
-  gEnginefuncs.Con_Printf("auth: %s (%zu-byte ticket)\n", AuthTicket_GetName(gTicketConfig.kind),
-                          size);
+  size_t nSize = AuthTicket_GetSize(g_ticketConfig.kind);
+  AuthTicket_Generate(pData, &g_ticketConfig);
+  g_enginefuncs.Con_Printf("auth: %s (%zu-byte ticket)\n", AuthTicket_GetName(g_ticketConfig.kind),
+                           nSize);
 
-  return (int)size;
+  return (int)nSize;
 }
+// NOLINTEND(readability-identifier-naming)
 
 // steam finds the server to drop by the address it was initiated with
-static void Steam_GSTerminateGameConnection(uint32_t ip, uint16_t port) {
-  if (gNativeConnection)
-    gTerminateGameConnectionOriginal(gNativeIp, gNativePort);
+// NOLINTNEXTLINE(readability-identifier-naming)
+static void Steam_GSTerminateGameConnection(uint32_t unIPServer, uint16_t usPortServer) {
+  if (g_bNativeConnection)
+    g_pfnTerminateGameConnectionOriginal(g_unNativeIp, g_usNativePort);
 
-  gNativeConnection = false;
+  g_bNativeConnection = false;
 }
 
 static void PrintStatus(void) {
-  gEnginefuncs.Con_Printf(SETTINGS_FORMAT, gAuth->string, gAuthKey->string, gAuthVolumeId->string,
-                          gAuthAccountId->string);
-  gEnginefuncs.Con_Printf("auth <mode> | regenerate\nmodes:");
-  for (int i = 0; i < kAuthKindCount; i++)
-    gEnginefuncs.Con_Printf(" %s", AuthTicket_GetName((auth_kind_t)i));
+  g_enginefuncs.Con_Printf(SETTINGS_FORMAT, g_pAuth->string, g_pAuthKey->string,
+                           g_pAuthVolumeId->string, g_pAuthAccountId->string);
+  g_enginefuncs.Con_Printf("auth <mode> | regenerate\nmodes:");
+  for (int i = 0; i < AUTH_KIND_COUNT; i++)
+    g_enginefuncs.Con_Printf(" %s", AuthTicket_GetName((auth_kind_t)i));
 
-  gEnginefuncs.Con_Printf("\n");
+  g_enginefuncs.Con_Printf("\n");
 }
 
 static void Auth_Command(void) {
-  if (gEnginefuncs.Cmd_Argc() != 2) {
+  if (g_enginefuncs.Cmd_Argc() != 2) {
     PrintStatus();
 
     return;
   }
 
-  char* argument = gEnginefuncs.Cmd_Argv(1);
-  if (strcmp(argument, "regenerate") == 0) {
+  char* pszArgument = g_enginefuncs.Cmd_Argv(1);
+  if (strcmp(pszArgument, "regenerate") == 0) {
     GenerateKey();
     GenerateVolumeId();
     GenerateAccountId();
@@ -256,64 +267,66 @@ static void Auth_Command(void) {
     return;
   }
 
-  if (AuthTicket_FindKind(argument) == kAuthInvalid) {
-    gEnginefuncs.Con_Printf("unknown auth mode '%s'; use auth to list modes\n", argument);
+  if (AuthTicket_FindKind(pszArgument) == AUTH_INVALID) {
+    g_enginefuncs.Con_Printf("unknown auth mode '%s'; use auth to list modes\n", pszArgument);
 
     return;
   }
 
-  gEnginefuncs.Cvar_Set("cl_auth", argument);
+  g_enginefuncs.Cvar_Set("cl_auth", pszArgument);
   Host_WriteConfiguration();
-  gEnginefuncs.Con_Printf("auth: %s\n", gAuth->string);
+  g_enginefuncs.Con_Printf("auth: %s\n", g_pAuth->string);
 }
 
 void Auth_Initialize(void) {
   // no default mode: connecting without a chosen one fails instead of exposing the steam account
-  gAuth = gEnginefuncs.pfnRegisterVariable("cl_auth", "", 0);
-  gAuthKey = gEnginefuncs.pfnRegisterVariable("cl_authkey", "", 0);
-  gAuthVolumeId = gEnginefuncs.pfnRegisterVariable("cl_auth_volumeid", "", 0);
-  gAuthAccountId = gEnginefuncs.pfnRegisterVariable("cl_auth_accountid", "", 0);
-  gEnginefuncs.pfnAddCommand("auth", Auth_Command);
+  g_pAuth = g_enginefuncs.pfnRegisterVariable("cl_auth", "", 0);
+  g_pAuthKey = g_enginefuncs.pfnRegisterVariable("cl_authkey", "", 0);
+  g_pAuthVolumeId = g_enginefuncs.pfnRegisterVariable("cl_auth_volumeid", "", 0);
+  g_pAuthAccountId = g_enginefuncs.pfnRegisterVariable("cl_auth_accountid", "", 0);
+  g_enginefuncs.pfnAddCommand("auth", Auth_Command);
 
   Dl_info engineInfo;
-  if (!dladdr((void*)gEnginefuncs.pfnGetCvarFloat, &engineInfo))
+  if (!dladdr((void*)g_enginefuncs.pfnGetCvarFloat, &engineInfo))
     __builtin_trap();
 
-  void* engineModule = dlopen(engineInfo.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
-  if (!engineModule)
+  void* pEngineModule = dlopen(engineInfo.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
+  if (!pEngineModule)
     __builtin_trap();
 
-  void* sendConnectPacket = RealDlsym(engineModule, "CL_SendConnectPacket");
-  void* initiateGameConnection = RealDlsym(engineModule, "Steam_GSInitiateGameConnection");
-  void* terminateGameConnection = RealDlsym(engineModule, "Steam_GSTerminateGameConnection");
-  void* writeConfiguration = RealDlsym(engineModule, "Host_WriteConfiguration");
-  void (*addText)(const char* text) = RealDlsym(engineModule, "Cbuf_AddText");
-  gDisconnect = RealDlsym(engineModule, "CL_Disconnect");
-  gHostInitialized = RealDlsym(engineModule, "host_initialized");
-  gOpenPathId = RealDlsym(engineModule, "FS_OpenPathID");
-  gFilePrintf = RealDlsym(engineModule, "FS_FPrintf");
-  gCloseFile = RealDlsym(engineModule, "FS_Close");
-  if (!sendConnectPacket || !initiateGameConnection || !terminateGameConnection ||
-      !writeConfiguration || !addText || !gDisconnect || !gHostInitialized || !gOpenPathId ||
-      !gFilePrintf || !gCloseFile)
+  void* pSendConnectPacket = RealDlsym(pEngineModule, "CL_SendConnectPacket");
+  void* pInitiateGameConnection = RealDlsym(pEngineModule, "Steam_GSInitiateGameConnection");
+  void* pTerminateGameConnection = RealDlsym(pEngineModule, "Steam_GSTerminateGameConnection");
+  void* pWriteConfiguration = RealDlsym(pEngineModule, "Host_WriteConfiguration");
+  // NOLINTNEXTLINE(readability-identifier-naming)
+  void (*pfnAddText)(const char* text) = RealDlsym(pEngineModule, "Cbuf_AddText");
+  g_pfnDisconnect = RealDlsym(pEngineModule, "CL_Disconnect");
+  g_pHostInitialized = RealDlsym(pEngineModule, "host_initialized");
+  g_pfnOpenPathId = RealDlsym(pEngineModule, "FS_OpenPathID");
+  g_pfnFilePrintf = RealDlsym(pEngineModule, "FS_FPrintf");
+  g_pfnCloseFile = RealDlsym(pEngineModule, "FS_Close");
+  if (!pSendConnectPacket || !pInitiateGameConnection || !pTerminateGameConnection ||
+      !pWriteConfiguration || !pfnAddText || !g_pfnDisconnect || !g_pHostInitialized ||
+      !g_pfnOpenPathId || !g_pfnFilePrintf || !g_pfnCloseFile)
     __builtin_trap();
 
-  addText("exec auth.cfg\n");
+  pfnAddText("exec auth.cfg\n");
 
-  if (DobbyHook(sendConnectPacket, CL_SendConnectPacket, (void**)&gSendConnectPacketOriginal) != 0)
+  if (DobbyHook(pSendConnectPacket, CL_SendConnectPacket,
+                (void**)&g_pfnSendConnectPacketOriginal) != 0)
     __builtin_trap();
 
-  if (DobbyHook(initiateGameConnection, Steam_GSInitiateGameConnection,
-                (void**)&gInitiateGameConnectionOriginal) != 0)
+  if (DobbyHook(pInitiateGameConnection, Steam_GSInitiateGameConnection,
+                (void**)&g_pfnInitiateGameConnectionOriginal) != 0)
     __builtin_trap();
 
-  if (DobbyHook(writeConfiguration, Host_WriteConfiguration,
-                (void**)&gWriteConfigurationOriginal) != 0)
+  if (DobbyHook(pWriteConfiguration, Host_WriteConfiguration,
+                (void**)&g_pfnWriteConfigurationOriginal) != 0)
     __builtin_trap();
 
-  if (DobbyHook(terminateGameConnection, Steam_GSTerminateGameConnection,
-                (void**)&gTerminateGameConnectionOriginal) != 0)
+  if (DobbyHook(pTerminateGameConnection, Steam_GSTerminateGameConnection,
+                (void**)&g_pfnTerminateGameConnectionOriginal) != 0)
     __builtin_trap();
 
-  dlclose(engineModule);
+  dlclose(pEngineModule);
 }

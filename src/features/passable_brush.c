@@ -2,18 +2,18 @@
 #include "goldsrc/abi.h"
 #include "server.h"
 
-void PassableBrush_ApplyEntity(cl_entity_t* ent) {
-  if (!Server_IsFeatureEnabled(kFeaturePassableBrushTransparency))
+void PassableBrush_ApplyEntity(cl_entity_t* pEnt) {
+  if (!Server_IsFeatureEnabled(FEATURE_PASSABLE_BRUSH_TRANSPARENCY))
     return;
 
   // `func_illusionary` reaches the client only as a non-solid brush
-  if (ent->model->type != mod_brush || ent->curstate.solid != SOLID_NOT)
+  if (pEnt->model->type != mod_brush || pEnt->curstate.solid != SOLID_NOT)
     return;
 
   // keep the map's own translucency
-  if (ent->curstate.rendermode != kRenderNormal)
+  if (pEnt->curstate.rendermode != kRenderNormal)
     return;
 
-  ent->curstate.rendermode = kRenderTransTexture;
-  ent->curstate.renderamt = 180;
+  pEnt->curstate.rendermode = kRenderTransTexture;
+  pEnt->curstate.renderamt = 180;
 }

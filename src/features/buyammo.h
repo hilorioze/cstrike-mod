@@ -1,3 +1,3 @@
 #pragma once
 
-void BuyAmmo_OnMoney(int dollars);
+void BuyAmmo_OnMoney(int iDollars);

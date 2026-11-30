@@ -1,3 +1,3 @@
 #pragma once
 
-void* RealDlsym(void* handle, const char* symbol);
+void* RealDlsym(void* pHandle, const char* pszSymbol);

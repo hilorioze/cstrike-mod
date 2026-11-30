@@ -16,3 +16,43 @@ Checks: >
   -readability-identifier-length,
   -readability-inconsistent-declaration-parameter-name,
   -readability-magic-numbers
+HeaderFilterRegex: 'src/'
+ExcludeHeaderFilterRegex: 'abi\.h$'
+CheckOptions:
+  # valve hungarian notation; vectors (`vec`), typed arrays (`rgfl`, `rgub`), pointers (`pub`, `ppsz`)
+  # and function pointers (`pfn`) are named by hand, the check misreads chained prefixes; loop
+  # counters and colour channels stay single letters; signatures mirroring dwarf or sdk declarations
+  # keep their names under `NOLINT`
+  readability-identifier-naming.EnumConstantCase: UPPER_CASE
+  readability-identifier-naming.GlobalConstantCase: UPPER_CASE
+  readability-identifier-naming.GlobalVariableCase: camelBack
+  readability-identifier-naming.GlobalVariableHungarianPrefix: CamelCase
+  readability-identifier-naming.GlobalVariableIgnoredRegexp: '^g_((vec|rg[a-z]*|p[a-z]*)[A-Z][A-Za-z0-9]*|pfn[A-Z][A-Za-z0-9_]*)$'
+  readability-identifier-naming.GlobalVariablePrefix: g_
+  readability-identifier-naming.MemberCase: camelBack
+  readability-identifier-naming.MemberHungarianPrefix: CamelCase
+  readability-identifier-naming.MemberIgnoredRegexp: '^((vec|rg[a-z]*|p[a-z]*)[A-Z][A-Za-z0-9]*|pfn[A-Z][A-Za-z0-9_]*)$'
+  readability-identifier-naming.ParameterCase: camelBack
+  readability-identifier-naming.ParameterHungarianPrefix: CamelCase
+  readability-identifier-naming.ParameterIgnoredRegexp: '^([a-z]|(vec|rg[a-z]*|p[a-z]*)[A-Z][A-Za-z0-9]*|pfn[A-Z][A-Za-z0-9_]*)$'
+  readability-identifier-naming.VariableCase: camelBack
+  readability-identifier-naming.VariableHungarianPrefix: CamelCase
+  readability-identifier-naming.VariableIgnoredRegexp: '^([a-z]|(vec|rg[a-z]*|p[a-z]*)[A-Z][A-Za-z0-9]*|pfn[A-Z][A-Za-z0-9_]*)$'
+  readability-identifier-naming.HungarianNotation.CString.CharPointer: psz
+  readability-identifier-naming.HungarianNotation.CString.WideCharPointer: pwsz
+  readability-identifier-naming.HungarianNotation.DerivedType.Array: rg
+  readability-identifier-naming.HungarianNotation.DerivedType.FunctionPointer: pfn
+  readability-identifier-naming.HungarianNotation.PrimitiveType.double: fl
+  readability-identifier-naming.HungarianNotation.PrimitiveType.float: fl
+  readability-identifier-naming.HungarianNotation.PrimitiveType.int16_t: s
+  readability-identifier-naming.HungarianNotation.PrimitiveType.int32_t: n
+  readability-identifier-naming.HungarianNotation.PrimitiveType.int64_t: ll
+  readability-identifier-naming.HungarianNotation.PrimitiveType.size_t: n
+  readability-identifier-naming.HungarianNotation.PrimitiveType.ssize_t: n
+  readability-identifier-naming.HungarianNotation.PrimitiveType.uint16_t: us
+  readability-identifier-naming.HungarianNotation.PrimitiveType.uint32_t: un
+  readability-identifier-naming.HungarianNotation.PrimitiveType.uint64_t: ul
+  readability-identifier-naming.HungarianNotation.PrimitiveType.uint8_t: ub
+  readability-identifier-naming.HungarianNotation.PrimitiveType.uintptr_t: un
+  readability-identifier-naming.HungarianNotation.PrimitiveType.unsigned-char: ub
+  readability-identifier-naming.HungarianNotation.PrimitiveType.unsigned-int: u
