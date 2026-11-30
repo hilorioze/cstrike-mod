@@ -16,6 +16,7 @@ typedef enum {
   FEATURE_AUTO_USE = 1U << 10U,
   FEATURE_AUTO_FLASHLIGHT = 1U << 11U,
   FEATURE_SCREEN_FADE_TRANSPARENCY = 1U << 12U,
+  FEATURE_SMOKE_FIELD_TRANSPARENCY = 1U << 13U,
 } server_feature_t;
 
 int Server_IsFeatureEnabled(server_feature_t feature);

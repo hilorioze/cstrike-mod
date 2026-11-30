@@ -162,6 +162,14 @@ enum {
 };
 
 enum {
+  ET_NORMAL = 0,
+  ET_PLAYER = 1,
+  ET_TEMPENTITY = 2,
+  ET_BEAM = 3,
+  ET_FRAGMENTED = 4,
+};
+
+enum {
   SOLID_NOT = 0,
   SOLID_TRIGGER = 1,
   SOLID_BBOX = 2,

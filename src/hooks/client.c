@@ -28,6 +28,7 @@
 #include "features/player_render.h"
 #include "features/scoreboard.h"
 #include "features/screen_fade.h"
+#include "features/smoke_field.h"
 #include "features/voice.h"
 #include "globals.h"
 #include "goldsrc/abi.h"
@@ -335,6 +336,7 @@ void HUD_PostRunCmd(local_state_t* from, local_state_t* to, usercmd_t* cmd, int 
 int HUD_AddEntity(int type, cl_entity_t* ent, const char* modelname) {
   PlayerRender_ApplyEntity(type, ent, modelname);
   PassableBrush_ApplyEntity(ent);
+  SmokeField_ApplyEntity(type, ent);
 
   int iResult = g_clientOrigFuncs.pfnHUD_AddEntity(type, ent, modelname);
 
