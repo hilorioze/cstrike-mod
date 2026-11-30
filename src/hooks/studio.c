@@ -1,3 +1,6 @@
+#include <stdbool.h>
+
+#include "cstrike/player_pose.h"
 #include "features/player_render.h"
 #include "globals.h"
 #include "goldsrc/abi.h"
@@ -5,10 +8,27 @@
 
 // NOLINTNEXTLINE(readability-identifier-naming)
 static int (*g_pfnStudioDrawPlayerOriginal)(int flags, entity_state_t* pplayer);
+static model_t* (*g_pfnGetModelByIndexOriginal)(int index);
+
+// the player whose body the renderer is drawing, while its whole skeleton can still be captured
+static const entity_state_t* g_pDrawnPlayer;
 
 // NOLINTNEXTLINE(readability-identifier-naming)
 static model_t* Hook_StudioSetupPlayerModel(int playerindex) {
   return PlayerRender_SetupPlayerModel(playerindex);
+}
+
+static model_t* Hook_GetModelByIndex(int index) {
+  // the renderer asks for the weapon model right before merging the weapon bones over the first
+  // player bones
+  if (g_pDrawnPlayer && index == g_pDrawnPlayer->weaponmodel) {
+    // the capture looks the weapon model up too
+    const entity_state_t* player = g_pDrawnPlayer;
+    g_pDrawnPlayer = NULL;
+    PlayerPose_Capture(player);
+  }
+
+  return g_pfnGetModelByIndexOriginal(index);
 }
 
 static int DrawPlayerModel(int iFlags, entity_state_t* pPlayer, int iPlayer, model_t* pModel,
@@ -42,7 +62,7 @@ static int DrawPlayerModel(int iFlags, entity_state_t* pPlayer, int iPlayer, mod
   return iResult;
 }
 
-static int Hook_StudioDrawPlayer(int iFlags, entity_state_t* pPlayer) {
+static int DrawPlayer(int iFlags, entity_state_t* pPlayer) {
   if (!(iFlags & STUDIO_RENDER))  // NOLINT(hicpp-signed-bitwise)
     return g_pfnStudioDrawPlayerOriginal(iFlags, pPlayer);
 
@@ -83,6 +103,27 @@ static int Hook_StudioDrawPlayer(int iFlags, entity_state_t* pPlayer) {
 }
 
 // NOLINTNEXTLINE(readability-identifier-naming)
+static int Hook_StudioDrawPlayer(int flags, entity_state_t* pplayer) {
+  cl_entity_t* pCurrentEntity = g_engineStudio.GetCurrentEntity();
+  // NOLINTNEXTLINE(hicpp-signed-bitwise)
+  bool bLivePlayer = flags & STUDIO_RENDER && pCurrentEntity->player &&
+                     pCurrentEntity->index == pplayer->number &&
+                     pCurrentEntity->curstate.renderfx != kRenderFxDeadPlayer;
+  if (bLivePlayer)
+    g_pDrawnPlayer = pplayer;
+
+  int iResult = DrawPlayer(flags, pplayer);
+
+  g_pDrawnPlayer = NULL;
+
+  // a zero result means the view culled the player before its bones were set up
+  if (bLivePlayer && iResult && !pplayer->weaponmodel)
+    PlayerPose_Capture(pplayer);
+
+  return iResult;
+}
+
+// NOLINTNEXTLINE(readability-identifier-naming)
 int HUD_GetStudioModelInterface(int version, void** ppinterface, engine_studio_api_t* pstudio) {
   if (version != STUDIO_INTERFACE_VERSION)
     return g_clientOrigFuncs.pfnHUD_GetStudioModelInterface(version, ppinterface, pstudio);
@@ -90,6 +131,11 @@ int HUD_GetStudioModelInterface(int version, void** ppinterface, engine_studio_a
   if (pstudio->SetupPlayerModel != Hook_StudioSetupPlayerModel) {
     PlayerRender_Initialize(pstudio->SetupPlayerModel);
     pstudio->SetupPlayerModel = Hook_StudioSetupPlayerModel;
+  }
+
+  if (pstudio->GetModelByIndex != Hook_GetModelByIndex) {
+    g_pfnGetModelByIndexOriginal = pstudio->GetModelByIndex;
+    pstudio->GetModelByIndex = Hook_GetModelByIndex;
   }
 
   int iResult = g_clientOrigFuncs.pfnHUD_GetStudioModelInterface(version, ppinterface, pstudio);

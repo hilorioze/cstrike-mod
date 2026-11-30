@@ -16,6 +16,7 @@ add_library(cstrike_mod SHARED
   src/auth/crypto.c
   src/auth/ticket.c
   src/codepatch.c
+  src/cstrike/player_pose.c
   src/cstrike/player_state.c
   src/cstrike/use_target.c
   src/features/auth.c
@@ -27,6 +28,7 @@ add_library(cstrike_mod SHARED
   src/features/bhop.c
   src/features/bot.c
   src/features/buyammo.c
+  src/features/ceasefire.c
   src/features/chat.c
   src/features/crosshair.c
   src/features/cstatus.c

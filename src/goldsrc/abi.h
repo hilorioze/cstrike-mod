@@ -162,6 +162,26 @@ enum {
 };
 
 enum {
+  PM_NORMAL = 0,
+  PM_STUDIO_IGNORE = 1 << 0,  // NOLINT(hicpp-signed-bitwise)
+  PM_STUDIO_BOX = 1 << 1,     // NOLINT(hicpp-signed-bitwise)
+  PM_GLASS_IGNORE = 1 << 2,   // NOLINT(hicpp-signed-bitwise)
+  PM_WORLD_ONLY = 1 << 3,     // NOLINT(hicpp-signed-bitwise)
+};
+
+// what `PM_TraceLine` traces against, it takes no `PM_*` trace flags
+enum {
+  PM_TRACELINE_PHYSENTSONLY = 0,
+  PM_TRACELINE_ANYVISIBLE = 1,
+};
+
+// https://github.com/rehlds/rehlds/blob/8305936010ccd038af7665a17527df5c53965f58/rehlds/engine/pmovetst.cpp#L232-L252
+// the `usehull` that traces a point, the engine names no constant for it
+enum {
+  PM_HULL_POINT = 2,
+};
+
+enum {
   ET_NORMAL = 0,
   ET_PLAYER = 1,
   ET_TEMPENTITY = 2,
@@ -382,6 +402,15 @@ typedef struct cvar_s {
   float value;
   struct cvar_s* next;
 } cvar_t;
+
+typedef struct {
+  char name[32];
+  int parent;
+  int flags;
+  int bonecontroller[6];
+  float value[6];
+  float scale[6];
+} mstudiobone_t;
 
 typedef struct {
   int bone;
@@ -828,6 +857,24 @@ typedef struct cl_entity_s {
   } cvFloorColor;
 } cl_entity_t;
 
+typedef struct {
+  vec3_t normal;
+  float dist;
+} pmplane_t;
+
+struct pmtrace_s {
+  qboolean allsolid;
+  qboolean startsolid;
+  qboolean inopen;
+  qboolean inwater;
+  float fraction;
+  vec3_t endpos;
+  pmplane_t plane;
+  int ent;
+  vec3_t deltavelocity;
+  int hitgroup;
+};
+
 struct tempent_s {
   int flags;
   float die;
@@ -949,6 +996,35 @@ struct efx_api_s {
   void (*R_DecalRemoveAll)(int textureIndex);
   void (*R_FireCustomDecal)(int textureIndex, int entity, int modelIndex, float* position,
                             int flags, float scale);
+};
+
+struct event_api_s {
+  int version;
+  void (*EV_PlaySound)(int ent, float* origin, int channel, const char* sample, float volume,
+                       float attenuation, int fFlags, int pitch);
+  void (*EV_StopSound)(int ent, int channel, const char* sample);
+  int (*EV_FindModelIndex)(const char* pmodel);
+  int (*EV_IsLocal)(int playernum);
+  int (*EV_LocalPlayerDucking)(void);
+  void (*EV_LocalPlayerViewheight)(float* viewheight);
+  void (*EV_LocalPlayerBounds)(int hull, float* mins, float* maxs);
+  int (*EV_IndexFromTrace)(struct pmtrace_s* pTrace);
+  struct physent_s* (*EV_GetPhysent)(int idx);
+  void (*EV_SetUpPlayerPrediction)(int dopred, int bIncludeLocalClient);
+  void (*EV_PushPMStates)(void);
+  void (*EV_PopPMStates)(void);
+  void (*EV_SetSolidPlayers)(int playernum);
+  void (*EV_SetTraceHull)(int hull);
+  void (*EV_PlayerTrace)(float* start, float* end, int traceFlags, int ignore_pe,
+                         struct pmtrace_s* tr);
+  void (*EV_WeaponAnimation)(int sequence, int body);
+  unsigned short (*EV_PrecacheEvent)(int type, const char* psz);
+  void (*EV_PlaybackEvent)(int flags, const struct edict_s* pInvoker, unsigned short eventindex,
+                           float delay, float* origin, float* angles, float fparam1, float fparam2,
+                           int iparam1, int iparam2, int bparam1, int bparam2);
+  const char* (*EV_TraceTexture)(int ground, float* vstart, float* vend);
+  void (*EV_StopAllSounds)(int entnum, int entchannel);
+  void (*EV_KillEvents)(int entnum, const char* eventname);
 };
 
 typedef struct hud_player_info_s {
