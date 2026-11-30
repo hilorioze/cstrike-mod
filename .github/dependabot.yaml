@@ -42,6 +42,13 @@ updates:
         patterns:
           - "*"
 
+    ignore:
+      # keep nixpkgs on the release of nixos-dotfiles, see `flake.nix`
+      - dependency-name: nixpkgs
+
+        versions:
+          - ">= 26.06" # raise together with that release
+
     assignees:
       - hilorioze
 

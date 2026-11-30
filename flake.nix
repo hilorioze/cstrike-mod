@@ -21,7 +21,7 @@
     flake-parts.url = "github:hercules-ci/flake-parts";
     # keep-sorted end
 
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05"; # the release of nixos-dotfiles: the game loads the library inside steam's runtime, whose glibc lacks newer symbols
   };
 
   outputs = inputs @ {
