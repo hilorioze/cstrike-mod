@@ -56,6 +56,7 @@ add_library(cstrike_mod SHARED
   src/hooks/texture.c
   src/hooks/visibility.c
   src/main.c
+  src/reload.c
   src/sandbox.c
   src/server.c
   # keep-sorted end

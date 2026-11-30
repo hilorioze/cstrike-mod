@@ -21,6 +21,8 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include "reload.h"
+
 // newer than the build's kernel headers:
 // https://github.com/torvalds/linux/blob/8d3ae59288f1e7d58d76558a6ee96d533bc5019f/include/uapi/linux/landlock.h#L196-L199
 #define LANDLOCK_RESTRICT_SELF_TSYNC (1U << 3)
@@ -343,6 +345,10 @@ static void RestrictSyscalls(void) {
 // runs after the other preloaded libraries, gamemode's registration included, and before the
 // game loads anything it could have downloaded
 __attribute__((constructor)) static void Sandbox_Initialize(void) {
+  // a rebuilt copy runs in the sandbox the first one set up
+  if (!Reload_IsFirstCopy())
+    return;
+
   char szExecutable[PATH_MAX];
   if (!realpath("/proc/self/exe", szExecutable))
     __builtin_trap();

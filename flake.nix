@@ -70,6 +70,9 @@
           # keep-sorted end
         ];
 
+        # a rebuilt library takes over the running one by the names in its symbol table, the file ones included
+        dontStrip = true;
+
         installPhase = ''
           runHook preInstall
 

@@ -36,6 +36,7 @@
 #include "goldsrc/abi.h"
 #include "hooks/client.h"
 #include "loader.h"
+#include "reload.h"
 
 typedef struct {
   int (*pfnMsgFunc_ItemStatus)(const char* pszName, int iSize, void* pbuf);
@@ -283,8 +284,15 @@ int HUD_VidInit(void) {
   return g_clientOrigFuncs.pfnHUD_VidInit();
 }
 
-// NOLINTNEXTLINE(readability-identifier-naming)
+// NOLINTNEXTLINE(readability-identifier-naming,misc-no-recursion)
 void CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
+  // a rebuilt library takes over before anything else, so it runs the whole command
+  if (Reload_Poll()) {
+    CL_CreateMove(frametime, cmd, active);
+
+    return;
+  }
+
   Freecam_BeforeCreateMove();
   g_clientOrigFuncs.pfnCL_CreateMove(frametime, cmd, active);
 
