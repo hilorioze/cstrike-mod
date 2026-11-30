@@ -106,8 +106,6 @@ in {
       settings.fix = true;
     };
 
-    flake-checker.enable = true;
-
     treefmt = {
       enable = true;
 
