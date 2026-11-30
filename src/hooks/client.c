@@ -293,7 +293,7 @@ void CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
     AutoPistol_CreateMove(cmd);
     AutoShotgun_CreateMove(cmd);
     Bhop_CreateMove(cmd);
-    AutoUse_CreateMove(cmd);
+    AutoUse_CreateMove(frametime, cmd);
     AutoFlashlight_CreateMove(cmd);
   }
 

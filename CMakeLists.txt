@@ -17,6 +17,7 @@ add_library(cstrike_mod SHARED
   src/auth/ticket.c
   src/codepatch.c
   src/cstrike/player_state.c
+  src/cstrike/use_target.c
   src/features/auth.c
   src/features/autoflashlight.c
   src/features/autopistol.c

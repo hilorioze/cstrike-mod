@@ -37,3 +37,12 @@ bool PlayerState_IsWeaponPredicted(const local_state_t* pState) {
   // the client predicts weapons only for a living, non-spectating local player with `cl_lw` on
   return PlayerState_IsAlive(pState) && g_enginefuncs.pfnGetCvarFloat("cl_lw") != 0;
 }
+
+void PlayerState_PredictCommandEnd(const clientdata_t* pClient, float flFrametime,
+                                   clientdata_t* pEnd) {
+  *pEnd = *pClient;
+
+  // the server uses and fires after moving the player through the command
+  for (int iAxis = 0; iAxis < 3; iAxis++)
+    pEnd->origin[iAxis] += pClient->velocity[iAxis] * flFrametime;
+}

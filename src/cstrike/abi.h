@@ -6,6 +6,21 @@
 
 #define HITGROUP_HEAD 1
 
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/dlls/player.h#L63
+#define MAX_PLAYER_USE_RADIUS 64.0F
+
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/dlls/util.h#L42
+#define VIEW_FIELD_NARROW 0.7F
+
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/dlls/cbase.h#L505
+#define SF_BUTTON_TOUCH_ONLY (1U << 8U)
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/dlls/buttons.h#L74
+#define SF_MOMENTARY_DOOR (1U << 0U)
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/dlls/buttons.h#L144
+#define SF_BTARGET_USE (1U << 0U)
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/dlls/doors.h#L38
+#define SF_DOOR_USE_ONLY (1U << 8U)
+
 #define MAX_PLAYERS 32
 
 #define OBS_NONE 0
