@@ -41,8 +41,10 @@ add_library(cstrike_mod SHARED
   src/features/scoreboard.c
   src/features/screen_fade.c
   src/features/smoke_field.c
+  src/features/use_assist.c
   src/features/voice.c
   src/globals.c
+  src/goldsrc/view_assist.c
   src/hooks/client.c
   src/hooks/clipboard.c
   src/hooks/filesystem.c

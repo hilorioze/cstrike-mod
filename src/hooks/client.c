@@ -29,6 +29,7 @@
 #include "features/scoreboard.h"
 #include "features/screen_fade.h"
 #include "features/smoke_field.h"
+#include "features/use_assist.h"
 #include "features/voice.h"
 #include "globals.h"
 #include "goldsrc/abi.h"
@@ -293,6 +294,7 @@ void CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
     AutoPistol_CreateMove(cmd);
     AutoShotgun_CreateMove(cmd);
     Bhop_CreateMove(cmd);
+    UseAssist_CreateMove(frametime, cmd);
     AutoUse_CreateMove(frametime, cmd);
     AutoFlashlight_CreateMove(cmd);
   }
@@ -328,6 +330,7 @@ void HUD_PostRunCmd(local_state_t* from, local_state_t* to, usercmd_t* cmd, int 
   AutoShotgun_OnPostRunCmd(to);
   Bhop_OnPostRunCmd(to);
   AutoUse_OnPostRunCmd(to);
+  UseAssist_OnPostRunCmd(to);
   AutoFlashlight_OnPostRunCmd(to);
 }
 // NOLINTEND(readability-identifier-naming)

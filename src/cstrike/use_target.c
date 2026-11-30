@@ -230,3 +230,47 @@ use_target_t UseTarget_Find(const clientdata_t* pClient, const float* vecViewAng
 
   return target;
 }
+
+int UseTarget_FindAssistPoint(const clientdata_t* pClient, const float* vecViewAngles,
+                              float flMaxAngle, float* vecPoint) {
+  LoadCurrentWorld();
+
+  float vecForward[3];
+  g_enginefuncs.pfnAngleVectors(vecViewAngles, vecForward, NULL, NULL);
+
+  float vecEye[3];
+  for (int i = 0; i < 3; i++)
+    vecEye[i] = pClient->origin[i] + pClient->view_ofs[i];
+
+  int iFound = 0;
+  float flMaxDot = cosf(flMaxAngle * (float)M_PI / 180.0F);
+  for (int iEntity = 1;; iEntity++) {
+    cl_entity_t* pEnt = g_enginefuncs.GetEntityByIndex(iEntity);
+    if (!pEnt)
+      break;
+
+    box_t box;
+    if (GetBrushTarget(pEnt, pClient, &box) == USE_TARGET_NONE)
+      continue;
+
+    // the server picks the entity whose center is closest to the view, so aim at the center
+    float vecCenter[3];
+    float vecDirection[3];
+    for (int i = 0; i < 3; i++) {
+      vecCenter[i] = (box.vecMins[i] + box.vecMaxs[i]) * 0.5F;
+      vecDirection[i] = vecCenter[i] - vecEye[i];
+    }
+
+    float flDot =
+        DotProduct(vecDirection, vecForward) / sqrtf(DotProduct(vecDirection, vecDirection));
+    if (flDot <= flMaxDot)
+      continue;
+
+    flMaxDot = flDot;
+    iFound = iEntity;
+    for (int i = 0; i < 3; i++)
+      vecPoint[i] = vecCenter[i];
+  }
+
+  return iFound;
+}
