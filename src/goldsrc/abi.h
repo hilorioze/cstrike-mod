@@ -268,6 +268,18 @@ struct client_textmessage_s {
   const char* pMessage;
 };
 
+struct screenfade_s {
+  float fadeSpeed;
+  float fadeEnd;
+  float fadeTotalEnd;
+  float fadeReset;
+  byte fader;
+  byte fadeg;
+  byte fadeb;
+  byte fadealpha;
+  int fadeFlags;
+};
+
 struct SCREENINFO_s {
   int iSize;
   int iWidth;

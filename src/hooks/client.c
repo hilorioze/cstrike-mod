@@ -27,6 +27,7 @@
 #include "features/passable_brush.h"
 #include "features/player_render.h"
 #include "features/scoreboard.h"
+#include "features/screen_fade.h"
 #include "features/voice.h"
 #include "globals.h"
 #include "goldsrc/abi.h"
@@ -307,6 +308,8 @@ int CL_IsThirdPerson(void) {
 }
 
 void V_CalcRefdef(ref_params_t* pparams) {
+  ScreenFade_Apply();
+
   int iSecondaryView = pparams->nextView;
   g_clientOrigFuncs.pfnV_CalcRefdef(pparams);
 
