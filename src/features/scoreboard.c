@@ -268,6 +268,10 @@ static void HookScoreboardPlayerAvatar(void) {
 }
 
 void Scoreboard_Initialize(void* pClientModule) {
+  // an earlier copy of the library put the hooks in, they lead to this copy's functions
+  if (g_pfnScoreboardUpdateTeamInfoOriginal)
+    return;
+
   ResolveScoreboardSymbols(pClientModule);
 
   HookScoreboardTeamInfo();

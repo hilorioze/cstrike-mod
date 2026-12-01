@@ -42,6 +42,10 @@ static void SetText(void* this, wchar_t* buf, int clientIndex) {
 }
 
 void Chat_Initialize(void* pClientModule) {
+  // an earlier copy of the library put the hooks in, they lead to this copy's functions
+  if (g_pfnSetTextOriginal)
+    return;
+
   void* pSetText = RealDlsym(pClientModule, "_ZN11SayTextLine7SetTextEPwi");
   uint8_t* pubScrollTextUp = RealDlsym(pClientModule, "_Z12ScrollTextUpv");
   if (!pSetText || !pubScrollTextUp)

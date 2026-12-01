@@ -16,6 +16,7 @@ add_library(cstrike_mod SHARED
   src/auth/crypto.c
   src/auth/ticket.c
   src/codepatch.c
+  src/console.c
   src/cstrike/player_pose.c
   src/cstrike/player_state.c
   src/cstrike/use_target.c

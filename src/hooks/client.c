@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "console.h"
 #include "cstrike/player_state.h"
 #include "features/auth.h"
 #include "features/autoflashlight.h"
@@ -34,6 +35,7 @@
 #include "features/voice.h"
 #include "globals.h"
 #include "goldsrc/abi.h"
+#include "goldsrc/engine.h"
 #include "hooks/client.h"
 #include "loader.h"
 #include "reload.h"
@@ -244,12 +246,26 @@ static void* ResolveClientModule(void) {
   return pClientOrigModule;
 }
 
-int Initialize(cl_enginefunc_t* pEnginefuncs, int iVersion) {
+// a copy started by an earlier one that didn't take `HUD_Frame` over puts itself into the engine's
+// table of the client's exports
+static void HookFrame(void) {
+  if (g_clientOrigFuncs.pfnHUD_Frame)
+    return;
+
+  void** ppClientFuncs = Engine_FindSymbol("cl_funcs");
+  g_clientOrigFuncs.pfnHUD_Frame = ppClientFuncs[CL_FUNCS_HUD_FRAME];
+  ppClientFuncs[CL_FUNCS_HUD_FRAME] = (void*)HUD_Frame;
+}
+
+// the first copy of the library runs it from `Initialize` and every rebuilt one once it takes over:
+// commands and variables are added when the game lacks them, and the hooks and patches of a feature
+// are put in by the first copy that has the feature
+static void InitializeFeatures(void) {
+  HookFrame();
   void* pClientModule = ResolveClientModule();
   ResolveParsemsg(pClientModule);
   ResolveInput(pClientModule);
 
-  g_enginefuncs = *pEnginefuncs;
   Auth_Initialize();
   Nvg_Initialize(pClientModule);
   Crosshair_Initialize(pClientModule);
@@ -261,19 +277,24 @@ int Initialize(cl_enginefunc_t* pEnginefuncs, int iVersion) {
   Freecam_Initialize();
   Voice_Initialize();
 
+  Console_AddCommand("cstatus", CStatus_Command);
+  Console_AddCommand("cuserinfo", CUserinfo_Command);
+
+  Scoreboard_Initialize(pClientModule);
+
+  dlclose(pClientModule);
+}
+
+int Initialize(cl_enginefunc_t* pEnginefuncs, int iVersion) {
+  g_enginefuncs = *pEnginefuncs;
+  InitializeFeatures();
+
   pEnginefuncs->pfnAddCommand = pfnAddCommand;
   pEnginefuncs->pfnHookUserMsg = pfnHookUserMsg;
   pEnginefuncs->pfnFillRGBA = pfnFillRGBA;
   pEnginefuncs->pfnGetPlayerInfo = pfnGetPlayerInfo;
   pEnginefuncs->PlayerInfo_ValueForKey = PlayerInfo_ValueForKey;
   pEnginefuncs->V_ApplyShake = V_ApplyShake;
-
-  pEnginefuncs->pfnAddCommand("cstatus", CStatus_Command);
-  pEnginefuncs->pfnAddCommand("cuserinfo", CUserinfo_Command);
-
-  Scoreboard_Initialize(pClientModule);
-
-  dlclose(pClientModule);
 
   return g_clientOrigFuncs.pfnInitialize(pEnginefuncs, iVersion);
 }
@@ -284,14 +305,27 @@ int HUD_VidInit(void) {
   return g_clientOrigFuncs.pfnHUD_VidInit();
 }
 
+// the engine calls it every frame, in the menu too
 // NOLINTNEXTLINE(readability-identifier-naming,misc-no-recursion)
-void CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
-  // a rebuilt library takes over before anything else, so it runs the whole command
+void HUD_Frame(double time) {
+  // a rebuilt library takes over before anything else, so it runs the whole frame; the calls lead
+  // to its functions now
   if (Reload_Poll()) {
-    CL_CreateMove(frametime, cmd, active);
+    InitializeFeatures();
+    HUD_Frame(time);
 
     return;
   }
+
+  g_clientOrigFuncs.pfnHUD_Frame(time);
+}
+
+// NOLINTNEXTLINE(readability-identifier-naming)
+void CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
+  // a copy that took over from one polling for rebuilds here, before `HUD_Frame` was taken over,
+  // has yet to set itself up
+  if (!g_clientOrigFuncs.pfnHUD_Frame)
+    InitializeFeatures();
 
   Freecam_BeforeCreateMove();
   g_clientOrigFuncs.pfnCL_CreateMove(frametime, cmd, active);

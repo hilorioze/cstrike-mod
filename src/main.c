@@ -37,6 +37,7 @@ static struct {
     {"XSendEvent", NULL, &g_clipboardOrigFuncs.pfnXSendEvent, Clipboard_SendEvent},
     {"Initialize", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnInitialize, Initialize},
     {"HUD_VidInit", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnHUD_VidInit, HUD_VidInit},
+    {"HUD_Frame", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnHUD_Frame, HUD_Frame},
     {"CL_CreateMove", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnCL_CreateMove,
      CL_CreateMove},
     {"CL_IsThirdPerson", "cstrike/cl_dlls/client.so", &g_clientOrigFuncs.pfnCL_IsThirdPerson,

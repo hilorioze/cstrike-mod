@@ -1,6 +1,7 @@
 #include <math.h>
 #include <stdbool.h>
 
+#include "console.h"
 #include "features/freecam.h"
 #include "globals.h"
 #include "goldsrc/abi.h"
@@ -43,8 +44,8 @@ static void Toggle(void) {
 }
 
 void Freecam_Initialize(void) {
-  g_pSpeed = g_enginefuncs.pfnRegisterVariable("cl_freecam_speed", "400", FCVAR_ARCHIVE);
-  g_enginefuncs.pfnAddCommand("freecam", Toggle);
+  g_pSpeed = Console_RegisterVariable("cl_freecam_speed", "400", FCVAR_ARCHIVE);
+  Console_AddCommand("freecam", Toggle);
 }
 
 void Freecam_BeforeCreateMove(void) {

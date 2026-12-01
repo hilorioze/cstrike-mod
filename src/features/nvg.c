@@ -58,6 +58,10 @@ static int Toggle(CHudNightVision* this, const char* pszName, int iSize, void* p
 }
 
 void Nvg_Initialize(void* pClientModule) {
+  // an earlier copy of the library put the hooks in, they lead to this copy's functions
+  if (g_pfnResetOriginal)
+    return;
+
   g_bServerHasNightVision = false;
   g_pHud = RealDlsym(pClientModule, "gHUD");
 

@@ -8,6 +8,7 @@
 #include <sys/random.h>
 
 #include "auth/ticket.h"
+#include "console.h"
 #include "features/auth.h"
 #include "globals.h"
 #include "goldsrc/abi.h"
@@ -277,11 +278,15 @@ static void Auth_Command(void) {
 
 void Auth_Initialize(void) {
   // no default mode: connecting without a chosen one fails instead of exposing the steam account
-  g_pAuth = g_enginefuncs.pfnRegisterVariable("cl_auth", "", 0);
-  g_pAuthKey = g_enginefuncs.pfnRegisterVariable("cl_authkey", "", 0);
-  g_pAuthVolumeId = g_enginefuncs.pfnRegisterVariable("cl_auth_volumeid", "", 0);
-  g_pAuthAccountId = g_enginefuncs.pfnRegisterVariable("cl_auth_accountid", "", 0);
-  g_enginefuncs.pfnAddCommand("auth", Auth_Command);
+  g_pAuth = Console_RegisterVariable("cl_auth", "", 0);
+  g_pAuthKey = Console_RegisterVariable("cl_authkey", "", 0);
+  g_pAuthVolumeId = Console_RegisterVariable("cl_auth_volumeid", "", 0);
+  g_pAuthAccountId = Console_RegisterVariable("cl_auth_accountid", "", 0);
+  Console_AddCommand("auth", Auth_Command);
+
+  // an earlier copy of the library put the hooks in, they lead to this copy's functions
+  if (g_pfnWriteConfigurationOriginal)
+    return;
 
   void* pSendConnectPacket = Engine_FindSymbol("CL_SendConnectPacket");
   void* pInitiateGameConnection = Engine_FindSymbol("Steam_GSInitiateGameConnection");

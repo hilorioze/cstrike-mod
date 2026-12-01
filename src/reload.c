@@ -57,8 +57,8 @@ typedef struct {
 
 static double g_flNextPoll;
 
-// a build that failed to load, not tried again
-static char g_szRejected[PATH_MAX];
+// the build the watched path led to when last polled: each one is tried once, when it gets linked
+static char g_szLinked[PATH_MAX];
 
 // exported so the game's lookup finds it in the first copy: a rebuilt copy is loaded locally, and
 // its own calls to exported functions bind to the first copy's as well
@@ -370,23 +370,39 @@ bool Reload_Poll(void) {
   if (flNow < g_flNextPoll)
     return false;
 
+  bool bFirstPoll = g_flNextPoll == 0;
   g_flNextPoll = flNow + POLL_INTERVAL;
 
   const char* pszWatched = getenv("CSTRIKE_MOD_RELOAD_PATH");
-  char szPath[PATH_MAX];
-  if (!pszWatched || !realpath(pszWatched, szPath) || strcmp(szPath, g_szRejected) == 0)
+  if (!pszWatched)
     return false;
+
+  char szPath[PATH_MAX];
+  // `realpath` leaves the part it resolved when the path leads nowhere
+  if (!realpath(pszWatched, szPath))
+    szPath[0] = '\0';
+
+  if (strcmp(szPath, g_szLinked) == 0)
+    return false;
+
+  (void)snprintf(g_szLinked, sizeof(g_szLinked), "%s", szPath);
+  // the build linked before the game started may be older than the preloaded one
+  if (bFirstPoll || !szPath[0])
+    return false;
+
+  // `dlopen` hands back a build loaded before, by its path or the hard link the store makes to an
+  // identical one; redirecting onto it would loop, as an earlier copy's functions already jump to
+  // the later ones
+  void* pLoaded = dlopen(szPath, RTLD_NOW | RTLD_NOLOAD);
+  if (pLoaded) {
+    dlclose(pLoaded);
+    g_enginefuncs.Con_Printf("reload: %s is loaded already\n", szPath);
+
+    return false;
+  }
 
   Dl_info self;
   dladdr((void*)Reload_Poll, &self);
-  char szCurrent[PATH_MAX];
-  if (!realpath(self.dli_fname, szCurrent) || strcmp(szPath, szCurrent) == 0)
-    return false;
 
-  if (TakeOver(szCurrent, (uintptr_t)self.dli_fbase, szPath))
-    return true;
-
-  (void)snprintf(g_szRejected, sizeof(g_szRejected), "%s", szPath);
-
-  return false;
+  return TakeOver(self.dli_fname, (uintptr_t)self.dli_fbase, szPath);
 }

@@ -58,6 +58,10 @@ static void HookMouseButtons(uint8_t* pubCode, size_t nCodeSize) {
 }
 
 void MouseWheel_Initialize(void) {
+  // an earlier copy of the library put the hooks in, they lead to this copy's functions
+  if (g_pfnSendMouseButtonOriginal)
+    return;
+
   void* pModule = dlopen("libSDL2-2.0.so.0", RTLD_NOW | RTLD_NOLOAD);
   void (*pfnGetVersion)(void*) = RealDlsym(pModule, "SDL_GetVersion");
   dlclose(pModule);

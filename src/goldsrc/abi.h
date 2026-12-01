@@ -181,6 +181,12 @@ enum {
   PM_HULL_POINT = 2,
 };
 
+// https://github.com/ValveSoftware/halflife/blob/b1b5cf5892918535619b2937bb927e46cb097ba1/engine/APIProxy.h#L75-L120
+// the place of `HUD_Frame` among the client exports in the engine's `cl_funcs`
+enum {
+  CL_FUNCS_HUD_FRAME = 33,
+};
+
 enum {
   ET_NORMAL = 0,
   ET_PLAYER = 1,
@@ -394,6 +400,15 @@ typedef int (*pfnUserMsgHook)(const char*, int, void*);
 enum {
   FCVAR_ARCHIVE = 1U << 0U,
 };
+
+// https://github.com/rehlds/rehlds/blob/8305936010ccd038af7665a17527df5c53965f58/rehlds/public/rehlds/cmd_rehlds.h#L33-L39
+// what `GetFirstCmdFunctionHandle` and `GetNextCmdFunctionHandle` hand out
+typedef struct cmd_function_s {
+  struct cmd_function_s* next;
+  const char* name;
+  void (*function)(void);
+  int flags;
+} cmd_function_t;
 
 typedef struct cvar_s {
   char* name;

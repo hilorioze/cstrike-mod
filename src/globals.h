@@ -19,6 +19,9 @@ typedef struct {
   int (*pfnInitialize)(cl_enginefunc_t* pEnginefuncs, int iVersion);
   int (*pfnHUD_GetStudioModelInterface)(int version, void** ppinterface,
                                         engine_studio_api_t* pstudio);
+  // last: a reloaded copy moves the state over by the earlier copy's size, the fields before it
+  // keep their places
+  void (*pfnHUD_Frame)(double time);
   // NOLINTEND(readability-identifier-naming)
 } client_orig_funcs_t;
 

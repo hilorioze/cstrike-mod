@@ -105,6 +105,10 @@ static uint8_t* FindSniperWeaponChecks(uint8_t* pubCode, size_t nCodeSize) {
 }
 
 void Crosshair_Initialize(void* pClientModule) {
+  // an earlier copy of the library put the hooks in, they lead to this copy's functions
+  if (g_pfnOriginalCalculateCrosshairSize)
+    return;
+
   void* pHudAmmoDraw = RealDlsym(pClientModule, "_ZN8CHudAmmo4DrawEf");
   void* pCalculateCrosshairSize =
       RealDlsym(pClientModule, "_ZN8CHudAmmo22CalculateCrosshairSizeEv");
