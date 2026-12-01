@@ -79,6 +79,7 @@ typedef struct sentenceEntry_s sentenceEntry_t;
 typedef struct sequenceEntry_s sequenceEntry_t;
 typedef struct tagPOINT tagPOINT_t;
 typedef struct texture_s texture_t;
+typedef struct trace_s trace_t;
 typedef struct triangleapi_s triangleapi_t;
 
 typedef unsigned char byte;
@@ -169,15 +170,12 @@ enum {
   PM_WORLD_ONLY = 1 << 3,     // NOLINT(hicpp-signed-bitwise)
 };
 
-// what `PM_TraceLine` traces against, it takes no `PM_*` trace flags
-enum {
-  PM_TRACELINE_PHYSENTSONLY = 0,
-  PM_TRACELINE_ANYVISIBLE = 1,
-};
-
 // https://github.com/rehlds/rehlds/blob/8305936010ccd038af7665a17527df5c53965f58/rehlds/engine/pmovetst.cpp#L232-L252
-// the `usehull` that traces a point, the engine names no constant for it
+// the `usehull` values for a standing player, a ducked one and a point, the engine names no
+// constants for them
 enum {
+  PM_HULL_STAND = 0,
+  PM_HULL_DUCK = 1,
   PM_HULL_POINT = 2,
 };
 
@@ -187,6 +185,10 @@ enum {
   CL_FUNCS_HUD_FRAME = 33,
 };
 
+// https://github.com/rehlds/rehlds/blob/8305936010ccd038af7665a17527df5c53965f58/rehlds/engine/sv_phys.cpp#L51
+// the default `sv_stepsize`: the highest step player movement climbs without a jump
+#define STEP_SIZE 18.0F
+
 enum {
   ET_NORMAL = 0,
   ET_PLAYER = 1,
@@ -194,6 +196,10 @@ enum {
   ET_BEAM = 3,
   ET_FRAGMENTED = 4,
 };
+
+// https://github.com/ValveSoftware/halflife/blob/b1b5cf5892918535619b2937bb927e46cb097ba1/common/beamdef.h#L32
+// the beam flag that keeps a beam past its `die` time
+#define FBEAM_FOREVER 0x80000000U
 
 enum {
   SOLID_NOT = 0,
@@ -880,6 +886,157 @@ struct pmtrace_s {
   vec3_t deltavelocity;
   int hitgroup;
 };
+
+// https://github.com/ValveSoftware/halflife/blob/b1b5cf5892918535619b2937bb927e46cb097ba1/pm_shared/pm_defs.h#L21-L22
+enum {
+  MAX_PHYSENTS = 600,
+  MAX_MOVEENTS = 64,
+  MAX_PHYSINFO_STRING = 256,
+};
+
+// https://github.com/ValveSoftware/halflife/blob/b1b5cf5892918535619b2937bb927e46cb097ba1/pm_shared/pm_defs.h#L37-L86
+typedef struct physent_s {
+  char name[32];
+  int player;
+  vec3_t origin;
+  struct model_s* model;
+  struct model_s* studiomodel;
+  vec3_t mins;
+  vec3_t maxs;
+  int info;
+  vec3_t angles;
+  int solid;
+  int skin;
+  int rendermode;
+  float frame;
+  int sequence;
+  byte controller[4];
+  byte blending[2];
+  int movetype;
+  int takedamage;
+  int blooddecal;
+  int team;
+  int classnumber;
+  int iuser1;
+  int iuser2;
+  int iuser3;
+  int iuser4;
+  float fuser1;
+  float fuser2;
+  float fuser3;
+  float fuser4;
+  vec3_t vuser1;
+  vec3_t vuser2;
+  vec3_t vuser3;
+  vec3_t vuser4;
+} physent_t;
+
+// https://github.com/ValveSoftware/halflife/blob/b1b5cf5892918535619b2937bb927e46cb097ba1/pm_shared/pm_defs.h#L89-L224
+typedef struct playermove_s {
+  int player_index;
+  qboolean server;
+  qboolean multiplayer;
+  float time;
+  float frametime;
+  vec3_t forward;
+  vec3_t right;
+  vec3_t up;
+  vec3_t origin;
+  vec3_t angles;
+  vec3_t oldangles;
+  vec3_t velocity;
+  vec3_t movedir;
+  vec3_t basevelocity;
+  vec3_t view_ofs;
+  float flDuckTime;
+  qboolean bInDuck;
+  int flTimeStepSound;
+  int iStepLeft;
+  float flFallVelocity;
+  vec3_t punchangle;
+  float flSwimTime;
+  float flNextPrimaryAttack;
+  int effects;
+  int flags;
+  int usehull;
+  float gravity;
+  float friction;
+  int oldbuttons;
+  float waterjumptime;
+  qboolean dead;
+  int deadflag;
+  int spectator;
+  int movetype;
+  int onground;
+  int waterlevel;
+  int watertype;
+  int oldwaterlevel;
+  char sztexturename[256];
+  char chtexturetype;
+  float maxspeed;
+  float clientmaxspeed;
+  int iuser1;
+  int iuser2;
+  int iuser3;
+  int iuser4;
+  float fuser1;
+  float fuser2;
+  float fuser3;
+  float fuser4;
+  vec3_t vuser1;
+  vec3_t vuser2;
+  vec3_t vuser3;
+  vec3_t vuser4;
+  int numphysent;
+  physent_t physents[MAX_PHYSENTS];
+  int nummoveent;
+  physent_t moveents[MAX_MOVEENTS];
+  int numvisent;
+  physent_t visents[MAX_PHYSENTS];
+  usercmd_t cmd;
+  int numtouch;
+  pmtrace_t touchindex[MAX_PHYSENTS];
+  char physinfo[MAX_PHYSINFO_STRING];
+  struct movevars_s* movevars;
+  vec3_t player_mins[4];
+  vec3_t player_maxs[4];
+  const char* (*PM_Info_ValueForKey)(const char* s, const char* key);
+  void (*PM_Particle)(float* origin, int color, float life, int zpos, int zvel);
+  int (*PM_TestPlayerPosition)(float* pos, pmtrace_t* ptrace);
+  void (*Con_NPrintf)(int idx, char* fmt, ...);
+  void (*Con_DPrintf)(char* fmt, ...);
+  void (*Con_Printf)(char* fmt, ...);
+  double (*Sys_FloatTime)(void);
+  void (*PM_StuckTouch)(int hitent, pmtrace_t* ptraceresult);
+  int (*PM_PointContents)(float* p, int* truecontents);
+  int (*PM_TruePointContents)(float* p);
+  int (*PM_HullPointContents)(hull_t* hull, int num, float* p);
+  pmtrace_t (*PM_PlayerTrace)(float* start, float* end, int traceFlags, int ignore_pe);
+  struct pmtrace_s* (*PM_TraceLine)(float* start, float* end, int flags, int usehulll,
+                                    int ignore_pe);
+  int (*RandomLong)(int lLow, int lHigh);
+  float (*RandomFloat)(float flLow, float flHigh);
+  int (*PM_GetModelType)(struct model_s* mod);
+  void (*PM_GetModelBounds)(struct model_s* mod, float* mins, float* maxs);
+  void* (*PM_HullForBsp)(physent_t* pe, float* offset);
+  float (*PM_TraceModel)(physent_t* pEnt, float* start, float* end, trace_t* trace);
+  int (*COM_FileSize)(char* filename);
+  byte* (*COM_LoadFile)(char* path, int usehunk, int* pLength);
+  void (*COM_FreeFile)(void* buffer);
+  char* (*memfgets)(byte* pMemFile, int fileSize, int* pFilePos, char* pBuffer, int bufferSize);
+  qboolean runfuncs;
+  void (*PM_PlaySound)(int channel, const char* sample, float volume, float attenuation, int fFlags,
+                       int pitch);
+  const char* (*PM_TraceTexture)(int ground, float* vstart, float* vend);
+  void (*PM_PlaybackEventFull)(int flags, int clientindex, unsigned short eventindex, float delay,
+                               float* origin, float* angles, float fparam1, float fparam2,
+                               int iparam1, int iparam2, int bparam1, int bparam2);
+  pmtrace_t (*PM_PlayerTraceEx)(float* start, float* end, int traceFlags,
+                                int (*pfnIgnore)(physent_t* pe));
+  int (*PM_TestPlayerPositionEx)(float* pos, pmtrace_t* ptrace, int (*pfnIgnore)(physent_t* pe));
+  struct pmtrace_s* (*PM_TraceLineEx)(float* start, float* end, int flags, int usehulll,
+                                      int (*pfnIgnore)(physent_t* pe));
+} playermove_t;
 
 struct tempent_s {
   int flags;

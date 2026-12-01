@@ -29,6 +29,7 @@ add_library(cstrike_mod SHARED
   src/features/bot.c
   src/features/buyammo.c
   src/features/chat.c
+  src/features/crawl_measure.c
   src/features/crosshair.c
   src/features/cstatus.c
   src/features/cuserinfo.c
@@ -46,6 +47,7 @@ add_library(cstrike_mod SHARED
   src/features/voice.c
   src/globals.c
   src/goldsrc/engine.c
+  src/goldsrc/map_solids.c
   src/goldsrc/view_assist.c
   src/hooks/client.c
   src/hooks/clipboard.c

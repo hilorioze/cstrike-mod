@@ -21,6 +21,25 @@
 // https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/dlls/doors.h#L38
 #define SF_DOOR_USE_ONLY (1U << 8U)
 
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/pm_shared/pm_shared.cpp#L2057-L2066
+// how far a grounded player's origin rises when the standing hull replaces the ducked one
+#define DUCK_HULL_RISE 18.0F
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/dlls/util.h#L88
+// how far above the ducked hull's origin a ducked player's eyes are
+#define DUCK_VIEW_HEIGHT 12.0F
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/pm_shared/pm_shared.cpp#L1646-L1665
+// how far under a player the ground they're on is looked for: with none that near they're falling
+#define GROUND_REACH 2.0F
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/dlls/util.h#L78-L79
+// how far the player hull reaches from its origin to each side
+#define HULL_HALF_WIDTH 16.0F
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/pm_shared/pm_shared.cpp#L2629
+// how high a jump lifts a player at the default gravity
+#define JUMP_HEIGHT 45.0F
+// https://github.com/rehlds/ReGameDLL_CS/blob/1f16a7f25c14225931f8df1abc51f68d18ded839/regamedll/pm_shared/pm_shared.cpp#L1661
+// the least upward slant of a floor a player stands on instead of sliding down
+#define MIN_FLOOR_NORMAL_Z 0.7F
+
 #define MAX_PLAYERS 32
 
 #define OBS_NONE 0

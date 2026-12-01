@@ -17,6 +17,7 @@
 #include "features/bot.h"
 #include "features/buyammo.h"
 #include "features/chat.h"
+#include "features/crawl_measure.h"
 #include "features/crosshair.h"
 #include "features/cstatus.h"
 #include "features/cuserinfo.h"
@@ -274,6 +275,7 @@ static void InitializeFeatures(void) {
   AutoFlashlight_Initialize();
   MouseWheel_Initialize();
   Freecam_Initialize();
+  CrawlMeasure_Initialize();
   Voice_Initialize();
 
   Console_AddCommand("cstatus", CStatus_Command);
@@ -358,8 +360,11 @@ void V_CalcRefdef(ref_params_t* pparams) {
   int iSecondaryView = pparams->nextView;
   g_clientOrigFuncs.pfnV_CalcRefdef(pparams);
 
-  if (!iSecondaryView)
-    Freecam_CalcRefdef(pparams);
+  if (iSecondaryView)
+    return;
+
+  Freecam_CalcRefdef(pparams);
+  CrawlMeasure_OnCalcRefdef(pparams);
 }
 
 // NOLINTBEGIN(readability-identifier-naming)
