@@ -46,21 +46,3 @@ void PlayerState_PredictCommandEnd(const clientdata_t* pClient, float flFrametim
   for (int iAxis = 0; iAxis < 3; iAxis++)
     pEnd->origin[iAxis] += pClient->velocity[iAxis] * flFrametime;
 }
-
-void PlayerState_GetAttackLine(const clientdata_t* pClient, float flFrametime,
-                               const usercmd_t* pCmd,
-                               float* vecEye,  // NOLINT(bugprone-easily-swappable-parameters)
-                               float* vecForward) {
-  // the attack leaves from where the command ends
-  clientdata_t end;
-  PlayerState_PredictCommandEnd(pClient, flFrametime, &end);
-  for (int iAxis = 0; iAxis < 3; iAxis++)
-    vecEye[iAxis] = end.origin[iAxis] + end.view_ofs[iAxis];
-
-  // the crosshair is drawn along the view angles plus the punch
-  float vecCrosshairAngles[3];
-  for (int iAxis = 0; iAxis < 3; iAxis++)
-    vecCrosshairAngles[iAxis] = pCmd->viewangles[iAxis] + pClient->punchangle[iAxis];
-
-  g_enginefuncs.pfnAngleVectors(vecCrosshairAngles, vecForward, NULL, NULL);
-}

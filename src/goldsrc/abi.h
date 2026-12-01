@@ -419,15 +419,6 @@ typedef struct cvar_s {
 } cvar_t;
 
 typedef struct {
-  char name[32];
-  int parent;
-  int flags;
-  int bonecontroller[6];
-  float value[6];
-  float scale[6];
-} mstudiobone_t;
-
-typedef struct {
   int bone;
   int group;
   float bbmin[3];

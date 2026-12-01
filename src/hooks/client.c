@@ -16,7 +16,6 @@
 #include "features/bhop.h"
 #include "features/bot.h"
 #include "features/buyammo.h"
-#include "features/ceasefire.h"
 #include "features/chat.h"
 #include "features/crosshair.h"
 #include "features/cstatus.h"
@@ -330,8 +329,6 @@ void CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
   Freecam_BeforeCreateMove();
   g_clientOrigFuncs.pfnCL_CreateMove(frametime, cmd, active);
 
-  unsigned short usPlayerButtons = cmd->buttons;  // before any feature releases attack
-
   // auto-reload tells the player's own attack presses apart, so it sees the command before the
   // features releasing attack
   if (active) {
@@ -342,7 +339,6 @@ void CL_CreateMove(float frametime, usercmd_t* cmd, int active) {
     UseAssist_CreateMove(frametime, cmd);
     AutoUse_CreateMove(frametime, cmd);
     AutoFlashlight_CreateMove(cmd);
-    Ceasefire_CreateMove(frametime, cmd, usPlayerButtons);
   }
 
   Freecam_CreateMove(frametime, cmd, active);
@@ -378,7 +374,6 @@ void HUD_PostRunCmd(local_state_t* from, local_state_t* to, usercmd_t* cmd, int 
   AutoUse_OnPostRunCmd(to);
   UseAssist_OnPostRunCmd(to);
   AutoFlashlight_OnPostRunCmd(to);
-  Ceasefire_OnPostRunCmd(to);
 }
 // NOLINTEND(readability-identifier-naming)
 
