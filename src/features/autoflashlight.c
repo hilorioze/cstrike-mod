@@ -1,14 +1,10 @@
-#define _GNU_SOURCE  // NOLINT(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp)
-
-#include <dlfcn.h>
 #include <stdbool.h>
 #include <string.h>
 
 #include "cstrike/player_state.h"
 #include "features/autoflashlight.h"
-#include "globals.h"
 #include "goldsrc/abi.h"
-#include "loader.h"
+#include "goldsrc/engine.h"
 #include "server.h"
 
 enum {
@@ -21,19 +17,7 @@ static const qboolean* g_pKeyDown;
 static int g_iFlashlightKey = NO_KEY;
 
 void AutoFlashlight_Initialize(void) {
-  Dl_info engineInfo;
-  if (!dladdr((void*)g_enginefuncs.pfnGetCvarFloat, &engineInfo))
-    __builtin_trap();
-
-  void* pEngineModule = dlopen(engineInfo.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
-  if (!pEngineModule)
-    __builtin_trap();
-
-  g_pKeyDown = RealDlsym(pEngineModule, "keydown");
-  if (!g_pKeyDown)
-    __builtin_trap();
-
-  dlclose(pEngineModule);
+  g_pKeyDown = Engine_FindSymbol("keydown");
 }
 
 // the engine reports a release to the client only for presses the client swallowed, and not at all

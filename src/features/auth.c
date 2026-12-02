@@ -1,6 +1,3 @@
-#define _GNU_SOURCE  // NOLINT(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp)
-
-#include <dlfcn.h>
 #include <dobby.h>
 #include <errno.h>
 #include <stdbool.h>
@@ -14,7 +11,7 @@
 #include "features/auth.h"
 #include "globals.h"
 #include "goldsrc/abi.h"
-#include "loader.h"
+#include "goldsrc/engine.h"
 #include "server.h"
 
 static cvar_t* g_pAuth;
@@ -286,29 +283,17 @@ void Auth_Initialize(void) {
   g_pAuthAccountId = g_enginefuncs.pfnRegisterVariable("cl_auth_accountid", "", 0);
   g_enginefuncs.pfnAddCommand("auth", Auth_Command);
 
-  Dl_info engineInfo;
-  if (!dladdr((void*)g_enginefuncs.pfnGetCvarFloat, &engineInfo))
-    __builtin_trap();
-
-  void* pEngineModule = dlopen(engineInfo.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
-  if (!pEngineModule)
-    __builtin_trap();
-
-  void* pSendConnectPacket = RealDlsym(pEngineModule, "CL_SendConnectPacket");
-  void* pInitiateGameConnection = RealDlsym(pEngineModule, "Steam_GSInitiateGameConnection");
-  void* pTerminateGameConnection = RealDlsym(pEngineModule, "Steam_GSTerminateGameConnection");
-  void* pWriteConfiguration = RealDlsym(pEngineModule, "Host_WriteConfiguration");
+  void* pSendConnectPacket = Engine_FindSymbol("CL_SendConnectPacket");
+  void* pInitiateGameConnection = Engine_FindSymbol("Steam_GSInitiateGameConnection");
+  void* pTerminateGameConnection = Engine_FindSymbol("Steam_GSTerminateGameConnection");
+  void* pWriteConfiguration = Engine_FindSymbol("Host_WriteConfiguration");
   // NOLINTNEXTLINE(readability-identifier-naming)
-  void (*pfnAddText)(const char* text) = RealDlsym(pEngineModule, "Cbuf_AddText");
-  g_pfnDisconnect = RealDlsym(pEngineModule, "CL_Disconnect");
-  g_pHostInitialized = RealDlsym(pEngineModule, "host_initialized");
-  g_pfnOpenPathId = RealDlsym(pEngineModule, "FS_OpenPathID");
-  g_pfnFilePrintf = RealDlsym(pEngineModule, "FS_FPrintf");
-  g_pfnCloseFile = RealDlsym(pEngineModule, "FS_Close");
-  if (!pSendConnectPacket || !pInitiateGameConnection || !pTerminateGameConnection ||
-      !pWriteConfiguration || !pfnAddText || !g_pfnDisconnect || !g_pHostInitialized ||
-      !g_pfnOpenPathId || !g_pfnFilePrintf || !g_pfnCloseFile)
-    __builtin_trap();
+  void (*pfnAddText)(const char* text) = Engine_FindSymbol("Cbuf_AddText");
+  g_pfnDisconnect = Engine_FindSymbol("CL_Disconnect");
+  g_pHostInitialized = Engine_FindSymbol("host_initialized");
+  g_pfnOpenPathId = Engine_FindSymbol("FS_OpenPathID");
+  g_pfnFilePrintf = Engine_FindSymbol("FS_FPrintf");
+  g_pfnCloseFile = Engine_FindSymbol("FS_Close");
 
   pfnAddText("exec auth.cfg\n");
 
@@ -327,6 +312,4 @@ void Auth_Initialize(void) {
   if (DobbyHook(pTerminateGameConnection, Steam_GSTerminateGameConnection,
                 (void**)&g_pfnTerminateGameConnectionOriginal) != 0)
     __builtin_trap();
-
-  dlclose(pEngineModule);
 }
