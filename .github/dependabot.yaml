@@ -47,7 +47,7 @@ updates:
       - dependency-name: nixpkgs
 
         versions:
-          - ">= 26.06" # raise together with that release
+          - ">= 26.12" # raise together with that release
 
     assignees:
       - hilorioze
