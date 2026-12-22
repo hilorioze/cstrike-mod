@@ -2,7 +2,7 @@ on:
   workflow_run:
     workflows:
       - .github/workflows/build.yaml
-      - .github/workflows/build-devenv.yaml
+      - .github/workflows/test-devenv.yaml
 
     types:
       - completed
